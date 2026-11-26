@@ -1,0 +1,70 @@
+LILKANGOOMEDIA | MASTER MEDIA LIBRARY | 26 LISTOPADA 2026
+
+CEL
+Dodać przyciski usuwania zdjęć z Master Media Library (pojedynczo i
+wielokrotnie, do 15 zaznaczonych zdjęć z bieżącej strony).
+
+STAN SUPABASE
+Bezpieczna funkcja public.lkm_studio_remove_unused_photo(uuid, boolean)
+została już dodana do projektu produkcyjnego LilKangooMedia i sprawdzona.
+Nie musisz wykonywać żadnego SQL.
+Dla odtworzenia / audytu kopia funkcji jest w katalogu supabase/.
+
+JAK WDROŻYĆ (GITHUB)
+Rozpakuj ZIP. W repozytorium LilKangoo/LilKangooMedia w gałęzi main
+wstaw / zastąp dokładnie 3 PLIKI:
+
+1. admin.html                                      [ZASTĄP]
+2. assets/lkm-v3/studio-media-delete.js            [DODAJ]
+3. assets/lkm-v3/studio-media-delete.css           [DODAJ]
+
+WAŻNE: nie usuwaj istniejących plików studio.mjs, studio.css,
+studio-unified.js, studio-unified.css ani danych w Supabase.
+Admin.html jest oparty na aktualnym pliku z GitHub main (26.11.2026),
+zachowuje obecny panel Projects & Portfolio i dodaje tylko nowe zasoby.
+
+4. Po opublikowaniu przejdź do https://lilkangoomedia.com/admin.html#media
+   i odśwież przeglądarkę (Cmd+Shift+R na Mac).
+5. Kliknij zdjęcie, a następnie „Remove this photo” po prawej.
+6. Możesz też zaznaczyć zdjęcia na bieżącej stronie i wybrać
+   „Remove selected photos”.
+7. Otworzy się kontrola powiązań. Zdjęcia używane w galeriach,
+   starszym portfolio lub usługach będą ZABLOKOWANE.
+8. Wyłącznie dla nieużywanych wpisów wpisz REMOVE i zatwierdź.
+9. Kliknij „Reload Media Library”, aby zaktualizować listę.
+
+CO JEST USUWANE
+- Wyłącznie nieużywany wpis w tabeli lkm_studio_assets.
+- Pozostaje wpis w dzienniku administracyjnym.
+- NIE jest usuwany plik JPG / WebP z Supabase Storage, GitHub,
+  strony internetowej ani innego zewnętrznego hostingu.
+- NIE są usuwane galerie, projekty, zdjęcia portfolio, okładki,
+  filmy, usługi ani przypisania.
+
+DLACZEGO NIE MOŻNA USUNĄĆ KAŻDEGO ZDJĘCIA OD RAZU
+Na dzień audytu: 278 zdjęć w Master Media Library, 9 bez przypisań.
+Spośród tych 9 aż 6 wciąż używają starsze rekordy portfolio.
+Dlatego bezpiecznie usunąć można jedynie w pełni nieużywane wpisy.
+Aby usunąć pozostałe: usuń ich powiązania w Assignments & usage
+(„× Remove”) i w razie potrzeby zastąp okładki; następnie ponów
+próbę w bibliotece.
+
+BEZPIECZEŃSTWO / COFNIĘCIE
+- Testy i sprawdzenie uprawnień SQL przed wdrożeniem.
+- Do cofnięcia widoku wróć do poprzedniego admin.html oraz usuń
+  dwa nowe pliki .js/.css. Nie trzeba zmieniać Supabase.
+- Sama operacja usuwania wpisu jest trwała (zachowujemy obraz źródłowy).
+  W razie pomyłki można ponownie zarejestrować nieużywany obraz,
+  jednak jego stare tagi/metadane mogą wymagać ponownego wpisania.
+
+UWAGA
+Połączenie z GitHub pozwala odczytywać źródła, ale zapisy zwracają 403.
+Stąd gotowe pliki do wgrania, a nie stwierdzenie, że zmiana już jest na stronie.
+
+TESTY
+7/7 testów interfejsu Chromium zaliczonych (mock Supabase).
+Sprawdzono dodanie przycisków, wymóg potwierdzenia, blokadę
+zdjęć używanych, osobną obsługę filmów, bulk i odświeżanie panelu.
+Sprawdzono w rzeczywistym Supabase, że RPC ma EXECUTE dla
+authenticated, nie ma dla anon, oraz że liczby rekordów nie zmieniły się.
+Nie testowano jeszcze wdrożonej strony po wgraniu nowych plików.

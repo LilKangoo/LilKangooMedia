@@ -1,0 +1,24 @@
+/* Scoped media-only removal UI — no changes to other admin panels. */
+#lkmDeleteSelected,#lkmDeleteActive{border-color:#9c4a4b!important;color:#ffd3d2!important;background:#352126!important}
+#lkmDeleteSelected:hover:enabled,#lkmDeleteActive:hover:enabled{background:#562c32!important}
+.lkm-media-delete-inline{border-top:1px solid var(--stroke,#294139);padding:16px 0;margin-top:12px;display:grid;gap:6px;justify-items:start}
+.lkm-media-delete-inline .studio-help{max-width:380px;margin:0}
+.lkm-media-delete-dialog{background:#101f1a;color:#ecf5ef;border:1px solid #52745f;border-radius:16px;width:min(620px,calc(100vw - 28px));max-height:calc(100vh - 38px);padding:0;box-shadow:0 24px 75px #000b}
+.lkm-media-delete-dialog::backdrop{background:#000b;backdrop-filter:blur(3px)}
+.lkm-media-delete-header,.lkm-media-delete-footer{padding:16px 19px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #365246;flex-wrap:wrap}
+.lkm-media-delete-header h2{margin:0;font-size:19px;line-height:1.3}
+.lkm-media-delete-footer{border-bottom:0;border-top:1px solid #365246;justify-content:flex-end}
+.lkm-media-delete-body{padding:19px;display:grid;gap:14px}
+.lkm-media-delete-lead,.lkm-media-delete-note{font-size:13px;line-height:1.55;color:#b9c9bd;margin:0}
+.lkm-media-delete-note{color:#e0c591}
+.lkm-media-delete-total{font-weight:750;margin:0;color:#e8f4e8;font-size:14px}
+.lkm-media-delete-list{display:grid;gap:7px;max-height:260px;overflow:auto}
+.lkm-media-delete-item{background:#172a23;border:1px solid #335141;border-radius:9px;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;align-items:center}
+.lkm-media-delete-item strong{font-size:12px;overflow-wrap:anywhere}
+.lkm-media-delete-item span{font-size:11px;font-weight:700}
+.lkm-media-delete-item small{grid-column:1/-1;color:#d9ac8e;font-size:11px;line-height:1.5}
+.lkm-media-delete-ready{color:#91f5b2}.lkm-media-delete-protected{color:#ffb5a7}
+.lkm-media-delete-confirm{display:grid;gap:8px;font-size:12px;color:#e4e9e2;font-weight:730}
+.lkm-media-delete-confirm input{max-width:230px}
+.lkm-media-delete-error{font-size:12px;line-height:1.5;overflow-wrap:anywhere;color:#ffc1bc;margin:0}
+@media(max-width:640px){.lkm-media-delete-item{grid-template-columns:1fr}.lkm-media-delete-header,.lkm-media-delete-footer,.lkm-media-delete-body{padding:13px}.lkm-media-delete-header h2{font-size:17px}}
