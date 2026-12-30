@@ -7,7 +7,7 @@ export const roles = {
   ads: ["Ads Manager", "Meta i Google Ads, odbiorcy, warianty, limity"],
   leads: ["Lead Research", "Kwalifikacja firm i propozycje kontaktu"],
   web: ["Analityk stron", "GA4, najczęściej czytane strony i blogi"],
-  social: ["Analityk Meta", "Zasięg i interakcje w social media"],
+  social: ["Analityk social media", "Zasięg i interakcje w social media"],
   local: ["Analityk lokalny", "Widoczność firmy i działania w Google"],
   analytics: ["Analytics", "Wyniki, koszty i rekomendacje"],
 };

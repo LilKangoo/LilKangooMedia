@@ -194,3 +194,25 @@ test("LinkedIn company mode lists approved admin pages only and stores a brand-s
   assert.equal(links.get("link-lkm-LinkedIn").id, "urn:li:organization:0");
   assert(!links.has("link-other-LinkedIn"));
 });
+test("LinkedIn reporting is scoped to one company, never uses publishing consent", async () => {
+  const c="LinkedStats";
+  await setup("LinkedIn");
+  const {url}=await call(c,"start");
+  assert.equal(new URL(url).searchParams.get("scope"),"rw_organization_admin");
+  const org="urn:li:organization:42";
+  global.fetch=async (url,opt)=>{
+    if(url.includes("accessToken")) return Response.json({access_token:"test-token",expires_in:3600});
+    if(url.includes("organizationAcls")) return Response.json({elements:[{organization:org,role:"ADMINISTRATOR",state:"APPROVED"}]});
+    if(url.includes("/organizations/")) return Response.json({localizedName:"Test"});
+    assert(url.includes("organizationPageStatistics?q=organization&organization="+encodeURIComponent(org)));
+    assert.equal(opt.headers["LinkedIn-Version"],"202606");
+    const start=Number(url.match(/start:(\d+)/)[1]);
+    return Response.json({elements:[org,"urn:li:organization:43"].map((organization,i)=>({organization,timeRange:{start},totalPageStatistics:{views:{allPageViews:{pageViews:i?99:12}}}}))});
+  };
+  await login(c);
+  const a=await call(c,"stats");
+  assert.equal(a.series.length,1);
+  assert.equal(a.series[0][1],12);
+  assert(a.partial);
+  await assert.rejects(call(c,"stats",{}, {id:"other"}));
+});

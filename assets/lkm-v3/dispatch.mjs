@@ -9,7 +9,7 @@ export const specialties = {
   leads: "Określ grupy firm i przygotuj propozycję kontaktu bez wysyłania.",
   analytics: "Oceń wyniki, oddziel dane od hipotez. Oznacz braki [SPRAWDŹ].",
   web: "Oceń ruch na stronie i w blogu. Bez danych nie podawaj liczb.",
-  social: "Oceń zasięgi i interakcje Meta na podstawie dostępnych danych.",
+  social: "Oceń zasięgi i interakcje Meta i odsłony LinkedIn na podstawie dostępnych danych.",
   local: "Przeanalizuj dane Profilu Firmy w Google. Zaznacz brakujące dane.",
   manager: "Zaproponuj kolejność prac i kryteria oceny efektów.",
 };
@@ -51,7 +51,7 @@ export function suggest(text, channels) {
   if (/lead|potencjaln|pozysk|prospect/.test(t)) add("leads");
   if (stats) {
     if (/ga4|stron|blog|analytics/.test(t)) add("web");
-    if (/meta|facebook|insta|social|zasięg/.test(t)) add("social");
+    if (/meta|facebook|insta|linkedin|social|zasięg/.test(t)) add("social");
     if (/wizytów|profil firmy|google business/.test(t)) add("local");
     if (!out.some((x) => /^(web|social|local):/.test(x))) add("analytics");
   }
