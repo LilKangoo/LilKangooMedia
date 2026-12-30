@@ -112,8 +112,20 @@ async function api(p, query = "") {
   if (!r.ok) throw Error(data.error || "Błąd serwera");
   return data;
 }
-async function load() {
-  settings = await api();
+let requestId = 0;
+async function load(background = false) {
+  const id = ++requestId;
+  const data = await api();
+  if (
+    id !== requestId ||
+    (background &&
+      (modal.open ||
+        tab !== "Biuro" ||
+        document.activeElement?.id === "findJob" ||
+        data.v === v))
+  )
+    return;
+  settings = data;
   state = settings.s;
   v = settings.v;
   b = state.brands.find((x) => x.id === selected) || state.brands[0];
@@ -123,7 +135,12 @@ async function save(p) {
   await api(p);
   modal.close();
   newBrand = false;
-  if (p.op === "new" || p.op === "plan") tab = "Kalendarz";
+  if (p.op === "new") {
+    tab = "Biuro";
+    lane = "active";
+    roleFilter = search = "";
+  }
+  if (p.op === "plan") tab = "Kalendarz";
   await load();
   notice("Zapisano");
 }
@@ -142,7 +159,7 @@ const tiles = (o) =>
     .map(([k, x]) => "<div>" + esc(k) + "<b>" + esc(x ?? "—") + "</b></div>")
     .join("") +
   "</div>";
-const cost = (j) => j.charges.reduce((a, c) => a + c.cost, 0);
+const cost = (j) => (j.charges || []).reduce((a, c) => a + c.cost, 0);
 const inChat = () => state.draftSource === "chatgpt";
 function commandFor(list) {
   return (
@@ -159,7 +176,7 @@ function chatBox() {
   if (!inChat()) return "";
   const pending = jobs().filter((j) => j.status === "chat_wait");
   return (
-    "<section><h3>ChatGPT · prywatne szkice</h3><p>Wybierz agenta i dodaj temat. Skopiuj polecenie do rozmowy ChatGPT z dostępem do Supabase. Po zapisaniu szkiców kliknij Odśwież. Panel sam nie wywołuje modelu.</p>" +
+    "<section><h3>ChatGPT · prywatne szkice</h3><p>Zadania czekają w kolejce. Możesz też skopiować polecenie do ChatGPT. Panel sam nie uruchamia modelu.</p>" +
     (pending.length
       ? btn(
           "copy-chat",
@@ -171,65 +188,320 @@ function chatBox() {
     "</section>"
   );
 }
-function office(a) {
-  const all = jobs(),
-    busy = all.filter((j) => ["running", "sending"].includes(j.status));
+let lane = "active",
+  search = "",
+  roleFilter = "";
+const stages = {
+  review: ["Do decyzji", ["review"]],
+  waiting: ["W kolejce", ["queued", "chat_wait", "running"]],
+  issue: ["Problemy", ["blocked", "failed", "uncertain"]],
+  ready: ["Zatwierdzone", ["approved", "sending"]],
+  archive: ["Archiwum", ["published", "superseded", "rejected"]],
+};
+const active = (j) => !stages.archive[1].includes(j.status);
+function issues(j) {
+  const x = [],
+    t = j.body || "";
+  if (!t.trim()) x.push("Brak treści");
+  if (/\[SPRAWDŹ\]/i.test(t)) x.push("Zweryfikuj oznaczone fakty");
+  if (j.channel !== "Brief") {
+    if (!(Date.parse(j.at) > Date.now())) x.push("Ustaw przyszły termin");
+    if (!b.channels.includes(j.channel)) x.push("Kanał wyłączony");
+  }
+  if (j.channel === "Facebook") {
+    if (/(?:https?:|www\.|[\p{L}\d-]+\.[a-z]{2,}\b)/iu.test(t))
+      x.push("Usuń link");
+    if (!b.ending || !t.endsWith(b.ending)) x.push("Sprawdź zakończenie marki");
+  }
+  if (
+    j.channel === "Blog" &&
+    (!t.split("\n")[0].trim() ||
+      t.split("\n")[0].length > 160 ||
+      !t.slice(t.indexOf("\n") + 1).trim() ||
+      !t.includes("\n"))
+  )
+    x.push("Sprawdź tytuł i treść artykułu");
+  if (j.channel === "Instagram" && !j.media) x.push("Dodaj zdjęcie");
+  return x;
+}
+function checks(j) {
+  if (j.status !== "review") return "";
+  const x = issues(j);
   return (
-    tiles({
-      "Do decyzji": a.review,
-      "W kolejce": all.filter((j) => ["queued", "chat_wait"].includes(j.status))
-        .length,
-      Opublikowano: a.published,
-      "AI / dziś ≈": euro(a.day),
-      "AI / miesiąc ≈": euro(a.month) + " / " + b.monthly + " €",
-      "Limit reklam": b.ads + " €",
-    }) +
-    room(roles, all, status, esc, state.paused, b.name) +
+    '<p class="' +
+    (x.length ? "warn" : "ok") +
+    '">' +
+    esc(x.join(" · ") || "Format sprawdzony • potwierdź fakty ręcznie") +
+    "</p>"
+  );
+}
+function queue() {
+  const list = jobs().filter(
+    (j) =>
+      (!roleFilter || j.agent === roleFilter) &&
+      (lane === "active" ? active(j) : stages[lane][1].includes(j.status)) &&
+      [j.brief, j.body, j.channel, j.id, roles[j.agent]?.[0]]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(search.trim().toLocaleLowerCase()),
+  );
+  return (
+    list.map((j) => card(j)).join("") ||
+    '<p class="empty">Brak zadań w tym widoku.</p>'
+  );
+}
+function office(a) {
+  const all = jobs();
+  const buttons = Object.entries(stages)
+    .map(
+      ([id, [label, states]]) =>
+        '<button type="button" data-act="lane" data-key="' +
+        id +
+        '" aria-pressed="' +
+        (lane === id) +
+        '"><span>' +
+        label +
+        "</span><strong>" +
+        all.filter((j) => states.includes(j.status)).length +
+        "</strong></button>",
+    )
+    .join("");
+  return (
+    '<section class="hub"><small>CENTRUM MARKI • ' +
+    esc(b.name) +
+    '</small><h2>Co dziś przygotujemy?</h2><div class="row">' +
+    btn("agent", "+ Post", "content", "primary") +
+    btn("agent", "Artykuł", "seo") +
+    btn("agent", "Grafika", "design") +
+    btn("agent", "Wideo", "video") +
+    btn("tab", "Wszystkie role →", "Zespół") +
+    '</div></section><div class="lanes">' +
+    buttons +
+    '</div><div class="desk"><section class="inbox"><div class="row"><h2>' +
+    esc(
+      roleFilter
+        ? roles[roleFilter][0]
+        : lane === "active"
+          ? "Otwarte zadania"
+          : stages[lane][0],
+    ) +
+    "</h2>" +
+    btn("lane", "Wszystkie otwarte", "active") +
+    '</div><input id="findJob" type="search" aria-label="Szukaj w zadaniach" placeholder="Szukaj tematu, treści, kanału lub agenta" value="' +
+    esc(search) +
+    '"><div id="resultsList">' +
+    queue() +
+    "</div></section><aside>" +
+    "<section><small>WIEDZA MARKI</small><h3>" +
+    esc(b.name) +
+    "</h3><p>" +
+    esc(b.audience || "Uzupełnij grupę odbiorców") +
+    "</p>" +
+    btn("tab", "Otwórz bazę wiedzy", "Wiedza") +
+    "</section>" +
+    "<section><small>KOSZTY AI • EUR</small><h3>" +
+    euro(a.month) +
+    " w tym miesiącu</h3><p>Dziś ≈ " +
+    euro(a.day) +
+    "<br>Limit miesięczny " +
+    esc(b.monthly) +
+    " €<br>Limit reklam " +
+    esc(b.ads) +
+    " €</p>" +
+    btn("tab", "Wyniki i koszty", "Wyniki") +
+    "</section>" +
     chatBox() +
-    busy.map(card).join("") +
-    "<section><h2>Wymagają uwagi</h2>" +
-    (all
-      .filter((j) =>
-        ["chat_wait", "review", "blocked", "failed", "uncertain"].includes(
-          j.status,
-        ),
+    "</aside></div>"
+  );
+}
+const colors = [
+  "#54dac8",
+  "#f798ce",
+  "#bfa5ff",
+  "#7aceff",
+  "#ff9f87",
+  "#ffcc79",
+  "#b9e487",
+  "#8eabff",
+];
+function avatar(i) {
+  return `<svg aria-hidden="true" width="38" height="38" viewBox="0 0 40 40" style="color:${colors[i]}"><circle cx="20" cy="20" r="19" fill="#14171f" stroke="currentColor" stroke-opacity=".5"/><path d="M20 14V8m-9 12H7v5h5m16-5h5v5h-5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20" cy="8" r="2" fill="currentColor"/><rect x="10" y="13" width="20" height="17" rx="${4 + (i % 4)}" fill="currentColor"/><rect x="13" y="17" width="14" height="8" rx="4" fill="#16181e"/><path d="M17 20v2m6-2v2" stroke="currentColor" stroke-width="2"/></svg>`;
+}
+const keys = Object.keys(roles);
+function atlas() {
+  let web = "",
+    nodes = "";
+  keys.forEach((key, i) => {
+    const angle = (i * Math.PI) / 4 - Math.PI / 2,
+      x = 50 + 28 * Math.cos(angle),
+      y = 50 + 28 * Math.sin(angle);
+    const own = jobs().filter((j) => j.agent === key && active(j));
+    web += `<line x1="50" y1="50" x2="${x}" y2="${y}"/>`;
+    own.slice(0, 20).forEach((j, n) => {
+      const theta = angle + (((n * 7) % 11) - 5) * 0.056,
+        r = 36 + (n % 4) * 2;
+      const u = 50 + r * Math.cos(theta),
+        v = 50 + r * Math.sin(theta);
+      web += `<line x1="${x}" y1="${y}" x2="${u}" y2="${v}"/><circle cx="${u}" cy="${v}" r=".53" fill="${colors[i]}"/>`;
+    });
+    nodes += `<button type="button" class="orb" data-act="agent" data-key="${key}" style="left:${x}%;top:${y}%">${avatar(i)}<span>${esc(roles[key][0])} · ${own.length}</span></button>`;
+  });
+  return `<div class="atlas"><svg viewBox="0 0 100 100" aria-hidden="true" stroke="#adccff60" stroke-width=".15" fill="none"><circle cx="50" cy="50" r="45" stroke-dasharray=".22 1" stroke-width=".4"/><circle cx="50" cy="50" r="28"/>${web}</svg>${nodes}<button type="button" class="sun" data-act="facts">${esc(b.name)}</button></div>`;
+}
+function team() {
+  const all = jobs(),
+    groups = {
+      Strategia: ["manager"],
+      "Treści i produkcja": ["content", "seo", "design", "video"],
+      Rozwój: ["leads", "ads", "analytics"],
+    };
+  return (
+    "<h1>Agenci</h1><p>Wybierz rolę, sprawdź jej zadania lub przygotuj brief.</p>" +
+    tiles({
+      Role: keys.length,
+      Otwarte: all.filter(active).length,
+      "Do decyzji": all.filter((j) => j.status === "review").length,
+      "W toku": all.filter((j) => ["running", "sending"].includes(j.status))
+        .length,
+      Opublikowane: all.filter((j) => j.status === "published").length,
+    }) +
+    '<div class="subnav">' +
+    btn("tab", "Zespół", "Zespół", "on") +
+    btn("tab", "Mapa", "Wiedza") +
+    btn("lane", "Do decyzji", "review") +
+    btn("lane", "Zadania", "active") +
+    btn("tab", "Historia", "Historia") +
+    "</div>" +
+    Object.entries(groups)
+      .map(
+        ([label, ids]) =>
+          '<h3 class="group">' +
+          label +
+          " · " +
+          ids.length +
+          '</h3><div class="roster">' +
+          ids
+            .map((key) => {
+              const list = all.filter((j) => j.agent === key && active(j));
+              return (
+                "<article>" +
+                avatar(keys.indexOf(key)) +
+                "<div><b>" +
+                esc(roles[key][0]) +
+                "</b><p>" +
+                esc(roles[key][1]) +
+                "</p>" +
+                btn("role", "Otwarte · " + list.length, key) +
+                btn("agent", "Zleć ↗", key) +
+                "</div></article>"
+              );
+            })
+            .join("") +
+          "</div>",
       )
-      .slice(0, 6)
-      .map(card)
-      .join("") || "Brak oczekujących decyzji") +
+      .join("") +
+    "<details><summary>Widok biura</summary>" +
+    room(roles, all, status, esc, state.paused, b.name) +
+    "</details>" +
+    '<form id="dock">' +
+    select(
+      "who",
+      "",
+      keys.map((key) => [key, roles[key][0]]),
+      "content",
+    ) +
+    '<input name="request" aria-label="Treść zlecenia" placeholder="Napisz brief dla agenta…" maxlength="2500" required><button aria-label="Otwórz formularz zadania" class="primary">↑</button></form>'
+  );
+}
+function knowledge() {
+  const fields = {
+    description: "Fakty",
+    products: "Oferta",
+    audience: "Odbiorcy",
+    languages: "Języki",
+    tone: "Ton",
+    ending: "Zakończenie Facebooka",
+    links: "Linki ofertowe",
+  };
+  return (
+    "<h1>Wiedza marki</h1><p>Wybierz agenta lub kliknij nazwę marki, aby przejść do jej materiałów. Liczby pokazują otwarte zadania.</p>" +
+    atlas() +
+    '<section id="facts"><small>BAZA WIEDZY • ' +
+    esc(b.name) +
+    "</small><h2>Materiały źródłowe</h2>" +
+    btn("tab", "Edytuj dane marki", "Marka", "primary") +
+    '<div class="grid">' +
+    Object.entries(fields)
+      .map(
+        ([key, label]) =>
+          "<article><small>" +
+          label +
+          '</small><p class="facts">' +
+          esc(b[key] || "[SPRAWDŹ]") +
+          "</p></article>",
+      )
+      .join("") +
+    '</div></section><section><h2>Biblioteka tematów</h2><p>Wybierz temat z oferty, aby przygotować brief. Zlecenie powstaje po zapisaniu formularza.</p><div class="row">' +
+    topics()
+      .map((t, i) => btn("idea", t, String(i)))
+      .join("") +
+    "</div></section><section><h2>Zatwierdzone i opublikowane materiały</h2>" +
+    (jobs()
+      .filter((j) => ["approved", "published"].includes(j.status))
+      .map((j) => card(j))
+      .join("") || "Brak materiałów") +
     "</section>"
   );
 }
-function card(j) {
+const topics = () => [
+  ...new Set(
+    (b.products || "")
+      .split(/[,\n]/)
+      .map((t) => t.trim())
+      .filter(Boolean),
+  ),
+];
+function card(j, compact = false) {
   return (
-    '<div class="strip"><small>' +
-    esc(j.at ? clock(j.at).replace("T", " ") : "Bez daty") +
-    " · " +
-    j.channel +
-    " · " +
-    status[j.status] +
-    " · v" +
-    j.rev +
+    '<div class="strip task"><small>' +
+    esc(
+      [
+        status[j.status] || j.status,
+        j.channel,
+        roles[j.agent]?.[0],
+        j.at ? clock(j.at).replace("T", " ") : "Bez daty",
+      ].join(" · "),
+    ) +
     "</small><p>" +
-    esc((j.body || j.brief).slice(0, 135)) +
-    '</p><div class="row">' +
-    btn("job", "Otwórz " + j.id.slice(0, 8), j.id) +
-    " ≈ " +
+    esc((j.body || j.brief || "").slice(0, 160)) +
+    "</p>" +
+    checks(j) +
+    '<div class="row">' +
+    (compact ? "" : btn("job", "Otwórz", j.id)) +
+    "<span>v" +
+    esc(j.rev) +
+    " · ≈ " +
     euro(cost(j)) +
-    ' <span class="warn">' +
+    '</span><span class="warn">' +
     esc(j.error) +
     "</span></div></div>"
   );
 }
+document.addEventListener("input", (e) => {
+  if (e.target.id === "findJob") {
+    search = e.target.value;
+    $("#resultsList").innerHTML = queue();
+  }
+});
 function editor(j) {
   const can = ["review", "approved", "chat_wait"].includes(j.status);
   popup(
     "<h2>" +
       esc(roles[j.agent][0]) +
       " · " +
-      j.channel +
+      esc(j.channel) +
       "</h2>" +
-      card(j) +
+      card(j, true) +
       (j.status === "chat_wait"
         ? btn("copy-chat", "Kopiuj polecenie do ChatGPT", j.id, "primary")
         : "") +
@@ -241,9 +513,9 @@ function editor(j) {
       "</p>" +
       (can
         ? '<form id="edit" data-id="' +
-          j.id +
+          esc(j.id) +
           '">' +
-          area("body", "Treść • " + j.channel, j.body) +
+          area("body", "Treść • " + esc(j.channel), j.body) +
           (j.channel === "Facebook" ? "<p>" + esc(b.ending) + "</p>" : "") +
           input(
             "at",
@@ -322,13 +594,13 @@ function agent(key) {
       area("body", "Wklej gotowy szkic, aby pominąć AI") +
       "</details>" +
       (inChat()
-        ? "<p>Bez API. Po dodaniu zadania skopiuj polecenie z biura lub kalendarza do rozmowy ChatGPT.</p>"
+        ? "<p>Bez płatnego API. Puste pole treści kieruje zadanie do kolejki ChatGPT.</p>"
         : "") +
       submit("Dodaj zadanie") +
       "</form><h3>Historia</h3>" +
       jobs()
         .filter((j) => j.agent === key)
-        .map(card)
+        .map((j) => card(j))
         .join(""),
   );
 }
@@ -347,7 +619,7 @@ function calendar() {
     " dni o " +
     b.hour +
     " · " +
-    b.channels.join(", ") +
+    esc(b.channels.join(", ")) +
     "</p></section>" +
     rows
       .map((j) => {
@@ -531,6 +803,8 @@ function draw() {
   const a = stats(state, b, clock(Date.now()).slice(0, 10));
   const tabs = {
     Biuro: () => office(a),
+    Zespół: team,
+    Wiedza: knowledge,
     Kalendarz: calendar,
     Media: library,
     Wyniki: () => reports(a),
@@ -553,7 +827,7 @@ function draw() {
     ' · NICOSIA</small><h1>AI Marketing Office</h1></div><div class="row">' +
     select(
       "brandPick",
-      "",
+      "Aktywna marka",
       state.brands.map((x) => [x.id, x.name]),
       b.id,
     ) +
@@ -565,9 +839,16 @@ function draw() {
       "",
       "stop",
     ) +
-    "</div></header><nav>" +
+    "</div></header><nav><b>◩　LKM Office</b>" +
     Object.keys(tabs)
-      .map((t) => btn("tab", t, t, t === tab ? "on" : ""))
+      .map((t, i) =>
+        btn(
+          "tab",
+          ["⊞", "◎", "✧", "▦", "▧", "◫", "⚙", "⇄", "◷"][i] + "　" + t,
+          t,
+          t === tab ? "on" : "",
+        ),
+      )
       .join("") +
     '</nav><p class="warn">' +
     (!settings.publish ? "Tylko szkice • publikowanie zablokowane. " : "") +
@@ -587,6 +868,8 @@ function draw() {
     (b.ads === 0 ? "Reklamy 0 € • organicznie" : "") +
     "</p>" +
     tabs[tab]();
+  const who = $("#dock select");
+  if (who) who.setAttribute("aria-label", "Agent");
 }
 const urls = new Set();
 modal.onclose = () => {
@@ -836,6 +1119,8 @@ document.addEventListener("change", (e) =>
     const el = e.target;
     if (el.name === "brandPick") {
       selected = el.value;
+      lane = "active";
+      roleFilter = search = "";
       newBrand = false;
       b = state.brands.find((x) => x.id === selected);
       draw();
@@ -852,6 +1137,24 @@ document.addEventListener("click", (e) =>
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const { act: a, key: k } = el.dataset;
+    if (a === "facts") return $("#facts").scrollIntoView();
+    if (a === "lane" || a === "role") {
+      tab = "Biuro";
+      roleFilter = a === "role" ? k : "";
+      lane = a === "lane" ? k : "active";
+      search = "";
+      draw();
+      $(".lanes").scrollIntoView({ block: "start" });
+      return;
+    }
+    if (a === "idea") {
+      agent("content");
+      $("#new [name=brief]").value =
+        "Przygotuj post o ofercie: " +
+        topics()[Number(k)] +
+        ". Oprzyj się na faktach marki. Braki oznacz [SPRAWDŹ].";
+      return;
+    }
     if (a === "copy-chat") {
       const items = jobs().filter(
         (j) => j.status === "chat_wait" && (k === "all" || j.id === k),
@@ -875,6 +1178,8 @@ document.addEventListener("click", (e) =>
       newBrand = a === "add";
       tab = newBrand ? "Marka" : k;
       draw();
+      window.scrollTo(0, 0);
+      $("nav .on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
     if (a === "portfolio-plan") {
       await save({ op: a });
@@ -1020,6 +1325,11 @@ document.addEventListener("submit", (e) => {
   const submitter = e.submitter;
   if (submitter) submitter.disabled = true;
   guard(async () => {
+    if (op === "dock") {
+      agent(p.who);
+      $("#new [name=brief]").value = p.request;
+      return;
+    }
     if (op === "studio") return render(f);
     if (op === "brand") {
       for (const k of ["daily", "monthly", "ads", "every", "horizon"])
@@ -1045,8 +1355,9 @@ setInterval(() => {
     tab === "Biuro" &&
     !document.hidden &&
     !modal.open &&
+    document.activeElement?.id !== "findJob" &&
     state &&
     !state.paused
   )
-    guard(load);
+    guard(() => load(true));
 }, 30000);
