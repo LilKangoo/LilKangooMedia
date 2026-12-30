@@ -43,6 +43,7 @@ function fake(s, external) {
   global.fetch = async (url, opts) => {
     if (url.includes("rpc/lkm_is_admin"))
       return json(opts.headers.Authorization === "Bearer admin");
+    if (url.includes("/lkm_social_connections?")) return Response.json([]);
     if (!url.includes("/lkm_marketing?")) return external(url, opts);
     if (opts.method === "PATCH") {
       if (!url.endsWith("eq." + row.revision)) return json([]);
