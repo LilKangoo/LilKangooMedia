@@ -521,3 +521,102 @@ test("Switching to ChatGPT holds pending jobs without touching other data", () =
   assert.equal(j.status, "chat_wait");
   assert.equal(j.charges.length, 0);
 });
+import { advance, passed } from "../lib/marketing/core.mjs";
+import { suggest } from "../assets/lkm-v3/dispatch.mjs";
+function chain() {
+  const { s, b } = setup();
+  s.draftSource = "chatgpt";
+  s.paused = true;
+  const brief = "Napisz artykuł o fotografii",
+    p = {
+      op: "delegate",
+      brand: b.id,
+      brief,
+      batch: crypto.randomUUID(),
+      parts: suggest(brief, b.channels),
+    };
+  assert.deepEqual(p.parts, ["seo:Blog"]);
+  apply(s, p);
+  assert.throws(() => apply(s, p));
+  assert.equal(s.jobs.length, 1);
+  const j = s.jobs[0];
+  assert.ok(
+    j.manual && j.status === "chat_wait" && j.brand === b.id && !j.body,
+  );
+  const reply = (body) => {
+    Object.assign(j, { engine: "ChatGPT", status: "review", body });
+    j.rev++;
+    return advance(s);
+  };
+  assert.equal(reply("Dane https://example.com/a"), false);
+  s.paused = false;
+  assert.equal(advance(s, "another"), false);
+  assert.equal(advance(s), true);
+  assert.equal(j.flow.phase, "verify");
+  const score = (n, critical = false) =>
+    JSON.stringify({
+      checks: Array.from({ length: 10 }, (_, i) => i < n),
+      reasons: Array(10).fill("Uzasadnienie szczegółowe"),
+      critical,
+      note: "Ocena testowa",
+      sources: ["https://example.com/a"],
+    });
+  return { j, s, b, score, reply };
+}
+test("Research, review, revision, owner gate and fresh audit on edits", () => {
+  const { j, s, b, score, reply } = chain();
+  const act = { op: "approve", brand: b.id, id: j.id, verified: true };
+  assert.throws(() => apply(s, act));
+  reply(score(9));
+  assert.equal(j.flow.phase, "write");
+  reply("Tytuł\nTekst");
+  reply(score(8));
+  assert.equal(j.flow.phase, "write");
+  reply("Tytuł\nPoprawka");
+  reply(score(10, true));
+  assert.equal(j.flow.phase, "write");
+  reply("Tytuł\nTekst końcowy");
+  reply(score(9));
+  assert.ok(passed(j));
+  assert.equal(j.status, "review");
+  assert.equal(j.channel, "Blog");
+  assert.equal(advance(s), false);
+  apply(s, { ...act, op: "save", body: "Nowy\nTekst" });
+  assert.equal(j.flow.phase, "audit");
+  assert.equal(passed(j), false);
+  assert.throws(() => apply(s, act));
+});
+test("Incomplete assessment or three rejections block progression", () => {
+  let c = chain();
+  c.reply("100%");
+  assert.equal(c.j.status, "blocked");
+  c = chain();
+  for (let i = 0; i < 3; i++) {
+    c.reply(c.score(8));
+    if (i < 2) c.reply("Dane https://example.com/a");
+  }
+  assert.equal(c.j.status, "blocked");
+  assert.equal(passed(c.j), false);
+});
+test("Only admin can load first-party LKM assets, strip query and external URLs", async () => {
+  fake(initial(), (url, opts) => {
+    assert.match(url, /lkm_studio_assets/);
+    assert.equal(opts.headers.Authorization, "Bearer admin");
+    return json(
+      [
+        "/assets/test.jpeg?q=secret",
+        "https://others.invalid/assets/test.jpeg",
+        "javascript:bad",
+      ].map((image_url, id) => ({ image_url, id })),
+    );
+  });
+  const get = (token) =>
+    api(
+      new Request("https://test?catalog=lkm", { headers: req(token).headers }),
+    );
+  assert.equal((await get("user")).status, 403);
+  assert.deepEqual(
+    (await (await get("admin")).json()).images.map((x) => x.url),
+    ["https://lilkangoomedia.com/assets/test.jpeg"],
+  );
+});

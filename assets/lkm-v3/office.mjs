@@ -1,3 +1,4 @@
+import { specialties, suggest, flowRoles } from "./dispatch.mjs";
 import {
   roles,
   channels,
@@ -107,6 +108,8 @@ async function api(p, query = "") {
   const token = await window.LKMStore.authenticatedToken();
   if (!token) throw Error("Zaloguj się jako administrator");
   const r = await fetch("/.netlify/functions/marketing" + query, {
+    redirect: "error",
+    cache: "no-store",
     method: p ? "POST" : "GET",
     headers: {
       Authorization: "Bearer " + token,
@@ -118,6 +121,10 @@ async function api(p, query = "") {
   if (!r.ok) throw Error(data.error || "Błąd serwera");
   return data;
 }
+modal.addEventListener("close", () => {
+  const field = modal.querySelector("[name=secret]");
+  if (field) field.value = "";
+});
 let requestId = 0;
 async function load(background = false) {
   const id = ++requestId;
@@ -138,20 +145,36 @@ async function load(background = false) {
   state = settings.s;
   v = settings.v;
   b = state.brands.find((x) => x.id === selected) || state.brands[0];
+  const waiting = state.jobs.filter(
+    (j) => j.flow && j.flow.phase !== "owner" && j.status === "review",
+  );
+  if (
+    state.paused === false &&
+    inChat() &&
+    waiting.some((j) => j.brand === b.id && j.manual)
+  ) {
+    await api({ op: "advance" });
+    return load();
+  }
+  waiting.forEach((j) => (j.status = "chat_wait"));
   draw();
 }
 async function save(p) {
   await api(p);
   modal.close();
   newBrand = false;
-  if (p.op === "new") {
+  if (p.op === "new" || p.op === "delegate") {
     tab = "Biuro";
     lane = "active";
     roleFilter = search = "";
   }
   if (p.op === "plan") tab = "Kalendarz";
   await load();
-  notice("Zapisano");
+  notice(
+    p.op === "delegate"
+      ? "Zapisano podział. Liczba zadań: " + p.parts.length
+      : "Zapisano",
+  );
 }
 function popup(html) {
   modal.innerHTML =
@@ -160,7 +183,8 @@ function popup(html) {
     btn("pause", "STOP", "", "stop") +
     '</div><p class="warn" id="err"></p>' +
     html;
-  modal.showModal();
+  if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
 }
 const tiles = (o) =>
   '<div class="stats">' +
@@ -249,7 +273,13 @@ function queue() {
     (j) =>
       (!roleFilter || j.agent === roleFilter) &&
       (lane === "active" ? active(j) : stages[lane][1].includes(j.status)) &&
-      [j.brief, j.body, j.channel, j.id, roles[j.agent]?.[0]]
+      [
+        j.brief,
+        j.body,
+        j.channel,
+        j.id,
+        (roles[j.agent] || flowRoles[j.agent])?.[0],
+      ]
         .join(" ")
         .toLocaleLowerCase()
         .includes(search.trim().toLocaleLowerCase()),
@@ -284,7 +314,9 @@ function office(a) {
     btn("agent", "Grafika", "design") +
     btn("agent", "Wideo", "video") +
     btn("tab", "Wszystkie role →", "Zespół") +
-    '</div></section><div class="lanes">' +
+    "</div></section>" +
+    progressPanel() +
+    '<div class="lanes">' +
     buttons +
     '</div><div class="desk"><section class="inbox"><div class="row"><h2>' +
     esc(
@@ -324,17 +356,17 @@ function office(a) {
   );
 }
 const colors = [
-  "#54dac8",
+  "#98caff",
   "#f798ce",
   "#bfa5ff",
   "#7aceff",
   "#ff9f87",
   "#ffcc79",
-  "#b9e487",
+  "#efbefe",
   "#8eabff",
   "#50d9fa",
   "#f0b5ff",
-  "#ade89e",
+  "#aab9ff",
 ];
 function avatar(i) {
   return `<svg aria-hidden="true" width="38" height="38" viewBox="0 0 40 40" style="color:${colors[i]}"><circle cx="20" cy="20" r="19" fill="#14171f" stroke="currentColor" stroke-opacity=".5"/><path d="M20 14V8m-9 12H7v5h5m16-5h5v5h-5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20" cy="8" r="2" fill="currentColor"/><rect x="10" y="13" width="20" height="17" rx="${4 + (i % 4)}" fill="currentColor"/><rect x="13" y="17" width="14" height="8" rx="4" fill="#16181e"/><path d="M17 20v2m6-2v2" stroke="currentColor" stroke-width="2"/></svg>`;
@@ -388,7 +420,7 @@ function team() {
     esc(b.name) +
     ' i zadania do sprawdzenia.</p></div><div class="row">' +
     btn("tab", "Połącz konta", "Integracje") +
-    btn("new-task", "＋ Nowe zadanie", "", "primary") +
+    btn("manager", "Zleć menedżerowi", "", "primary") +
     "</div></div>" +
     tiles({
       Role: keys.length,
@@ -398,6 +430,7 @@ function team() {
         .length,
       Opublikowane: all.filter((j) => j.status === "published").length,
     }) +
+    progressPanel() +
     '<div class="subnav">' +
     btn("tab", "Zespół", "Zespół", "on") +
     btn("tab", "Mapa", "Wiedza") +
@@ -446,9 +479,9 @@ function team() {
       "who",
       "",
       keys.map((key) => [key, roles[key][0]]),
-      "content",
+      "manager",
     ) +
-    '<input name="request" aria-label="Treść zlecenia" placeholder="Napisz brief dla agenta…" maxlength="2500" required><button aria-label="Otwórz formularz zadania" class="primary">↑</button></form>'
+    '<input name="request" aria-label="Treść zlecenia" placeholder="Napisz brief dla agenta…" maxlength="1600" required><button aria-label="Otwórz formularz zadania" class="primary">↑</button></form>'
   );
 }
 function knowledge() {
@@ -506,12 +539,17 @@ function card(j, compact = false) {
       [
         status[j.status] || j.status,
         j.channel,
-        roles[j.agent]?.[0],
+        (roles[j.agent] || flowRoles[j.agent])?.[0],
         j.at ? clock(j.at).replace("T", " ") : "Bez daty",
       ].join(" · "),
     ) +
     "</small><p>" +
-    esc((j.body || j.brief || "").slice(0, 160)) +
+    esc(
+      (j.flow && j.flow.phase !== "owner"
+        ? j.goal
+        : j.body || j.brief || ""
+      ).slice(0, 160),
+    ) +
     "</p>" +
     checks(j) +
     '<div class="row">' +
@@ -526,55 +564,126 @@ function card(j, compact = false) {
   );
 }
 document.addEventListener("input", (e) => {
+  if (e.target.id === "imageQuery") {
+    page = 0;
+    paintGrid();
+  }
   if (e.target.id === "findJob") {
     search = e.target.value;
     $("#resultsList").innerHTML = queue();
   }
 });
 function editor(j) {
-  const can = ["review", "approved", "chat_wait"].includes(j.status);
+  if (j?.flow && j.flow.phase !== "owner") return flowView(j);
+  if (!j) throw Error("Zadanie nie istnieje w tej marce.");
+  const can = ["review", "approved", "chat_wait"].includes(j.status),
+    pending = j.status === "chat_wait",
+    internal = j.channel === "Brief",
+    photo = internal || ["Facebook", "Instagram"].includes(j.channel);
+  const title = pending
+    ? state.paused
+      ? "Kolejka jest wstrzymana"
+      : "Zadanie czeka na ChatGPT"
+    : j.status === "review"
+      ? "Sprawdź odpowiedź"
+      : status[j.status];
+  const message = pending
+    ? state.paused
+      ? "Po wznowieniu ChatGPT będzie mógł przygotować szkic."
+      : "Odpowiedź pojawi się tutaj po obsłużeniu kolejki."
+    : j.status === "review"
+      ? internal
+        ? "To materiał wewnętrzny. Akceptacja nie publikuje go."
+        : "Przeczytaj tekst, sprawdź termin i załącznik. Zapisz poprawki przed akceptacją."
+      : j.status === "approved"
+        ? "Zapis zmian cofnie akceptację."
+        : j.error || "";
   popup(
-    "<h2>" +
-      esc(roles[j.agent][0]) +
-      " · " +
-      esc(j.channel) +
-      "</h2>" +
-      card(j, true) +
-      (j.status === "chat_wait"
-        ? btn("copy-chat", "Kopiuj polecenie do ChatGPT", j.id, "primary")
-        : "") +
-      (j.engine === "ChatGPT"
-        ? "<small>Źródło • rozmowa ChatGPT</small>"
-        : "") +
-      "<p>" +
-      esc(j.brief) +
+    '<div class="jobTitle">' +
+      avatar(keys.indexOf(j.agent)) +
+      "<div><small>" +
+      esc(
+        b.name +
+          " / " +
+          roles[j.agent][0] +
+          " / " +
+          (internal ? "Wewnętrzne" : j.channel),
+      ) +
+      "</small><h2>" +
+      esc(title) +
+      "</h2></div></div><p>" +
+      esc(message) +
       "</p>" +
+      (j.flow ? trail(j) : "") +
+      '<details class="promptText" ' +
+      (pending || !j.body ? "open" : "") +
+      "><summary>Twoje polecenie</summary><pre>" +
+      esc(j.brief) +
+      "</pre></details>" +
+      (pending
+        ? btn("copy-chat", "Kopiuj polecenie do ChatGPT", j.id) +
+          "<details><summary>Wpisz własną odpowiedź zamiast czekać</summary>"
+        : "") +
       (can
         ? '<form id="edit" data-id="' +
           esc(j.id) +
           '">' +
-          area("body", "Treść • " + esc(j.channel), j.body) +
-          (j.channel === "Facebook" ? "<p>" + esc(b.ending) + "</p>" : "") +
+          area(
+            "body",
+            internal ? "Odpowiedź zespołu" : "Treść publikacji",
+            j.body,
+          ) +
+          (j.channel === "Facebook" && b.ending
+            ? "<details><summary>Zakończenie Facebooka</summary><p>" +
+              esc(b.ending) +
+              "</p>" +
+              btn("ending", "Dodaj zakończenie") +
+              "</details>"
+            : "") +
+          '<div class="editFields">' +
           input(
             "at",
-            "Europe/Nicosia",
+            internal ? "Termin opcjonalny" : "Termin • Nikozja",
             j.at ? clock(j.at) : "",
             "datetime-local",
           ) +
-          select(
-            "media",
-            "Załącznik",
-            [["", "Brak"], ...media().map((m) => [m.key, m.name])],
-            j.media,
+          (photo
+            ? select(
+                "media",
+                "Załącznik",
+                [
+                  ["", "Bez załącznika"],
+                  ...media()
+                    .filter((m) => internal || m.type === "image/jpeg")
+                    .map((m) => [m.key, m.name]),
+                ],
+                j.media,
+              )
+            : '<input type="hidden" name="media" value="">') +
+          '</div><div id="preview"></div><div id="validation"></div><div class="actions">' +
+          submit(
+            j.status === "approved"
+              ? "Zapisz i cofnij akceptację"
+              : "Zapisz szkic",
           ) +
-          '<div id="preview"></div>' +
-          submit("Zapisz jako szkic") +
-          "</form>"
+          (j.status === "review"
+            ? btn(
+                "approve",
+                internal ? "Akceptuję odpowiedź" : "Zatwierdź wersję",
+                j.id,
+                "accept",
+              )
+            : "") +
+          "</div></form>"
         : "<pre>" + esc(j.body) + "</pre>") +
-      '<p>Akceptacja dotyczy zapisanej wersji. Sprawdź fakty, prawa, kanał i datę.</p><div class="row">' +
-      (j.status === "review"
-        ? btn("approve", "Zatwierdź v" + j.rev, j.id, "primary")
-        : "") +
+      (pending ? "</details>" : "") +
+      '<details class="secondary"><summary>Więcej opcji i szczegóły</summary><p>Wersja ' +
+      esc(j.rev) +
+      " · " +
+      esc(j.engine || "Brak wyniku") +
+      " · koszt ≈ " +
+      euro(cost(j)) +
+      "</p>" +
       ([
         "review",
         "approved",
@@ -583,20 +692,310 @@ function editor(j) {
         "queued",
         "chat_wait",
       ].includes(j.status)
-        ? (j.status === "chat_wait"
+        ? (pending
             ? ""
             : btn(
                 "redo",
                 inChat() ? "Zleć nową wersję" : "Generuj ponownie",
                 j.id,
-              )) + btn("reject", "Odrzuć", j.id)
+              )) + btn("reject", "Odrzuć zadanie", j.id, "stop")
         : "") +
-      "</div><pre>" +
-      esc(JSON.stringify({ wynik: j.receipt, koszty: j.charges }, null, 2)) +
-      "</pre>",
+      (j.receipt
+        ? "<pre>" + esc(JSON.stringify(j.receipt, null, 2)) + "</pre>"
+        : "") +
+      "</details>",
   );
   if (can && j.media) guard(() => preview(j.media));
+  const form = $("#edit");
+  if (form && j.status === "review") {
+    form.oninput = () => {
+      const f = new FormData(form),
+        dirty =
+          f.get("body") !== j.body ||
+          f.get("media") !== (j.media || "") ||
+          f.get("at") !== (j.at ? clock(j.at) : "");
+      $("#validation").innerHTML = dirty
+        ? "<p>Zapisz zmiany przed akceptacją. W zleceniu zespołu zmiana treści uruchamia ponowny audyt.</p>"
+        : checks(j);
+      form.querySelector(".accept").disabled =
+        dirty || (issues(j).length > 0 && !internal);
+    };
+    form.oninput();
+  }
 }
+function ask(message, question = false) {
+  const el = document.createElement("dialog");
+  el.className = "ask";
+  el.innerHTML =
+    '<form method="dialog"><h2>' +
+    (question ? "Nowe polecenie" : "Potwierdzenie") +
+    "</h2><p>" +
+    esc(message) +
+    "</p>" +
+    (question ? area("answer", "Polecenie") : "") +
+    '<div class="actions"><button value="cancel">Anuluj</button><button class="primary" value="yes">Potwierdź</button></div></form>';
+  document.body.append(el);
+  el.showModal();
+  return new Promise(
+    (resolve) =>
+      (el.onclose = () => {
+        const result =
+          el.returnValue === "yes" &&
+          (question ? el.querySelector("textarea").value : true);
+        el.remove();
+        resolve(result);
+      }),
+  );
+}
+function managerView(brief = "") {
+  const opts = Object.keys(specialties).flatMap((k) =>
+    [
+      "Brief",
+      ...b.channels.filter((c) =>
+        c === "Blog" ? k === "seo" : k === "content",
+      ),
+    ].map((c) => k + ":" + c),
+  );
+  popup(
+    "<small>" +
+      esc(b.name) +
+      ' / Menedżer</small><h2>Co chcesz osiągnąć?</h2><form id="delegate"><textarea name="brief" aria-label="Cel zlecenia" placeholder="Np. przygotuj post na Facebooka, grafikę i scenariusz rolki o sesjach zdjęciowych" required maxlength="1600">' +
+      esc(brief) +
+      '</textarea><div class="row"><h3>Proponowany podział</h3>' +
+      btn("suggest", "Dopasuj ponownie") +
+      '</div><p>Dobieram role według słów w poleceniu. Każdy materiał przejdzie research, weryfikację, opracowanie i audyt. Próg kontroli wynosi 90%.</p><div id="parts"></div><details><summary>Dodaj inną rolę lub kanał</summary><div id="moreParts"></div></details><p id="routeHint"></p><button class="primary" id="sendTeam">Przekaż zespołowi</button></form><details><summary>Pozostałe opcje</summary>' +
+      btn("single-manager", "Zadanie tylko dla menedżera") +
+      (b.id === "lkm" ? btn("portfolio-plan", "Plan z portfolio") : "") +
+      "</details>",
+  );
+  const form = $("#delegate");
+  form.dataset.batch = crypto.randomUUID();
+  function update() {
+    const n = form.querySelectorAll("input:checked").length;
+    $("#sendTeam").disabled =
+      !inChat() || !n || !form.elements.brief.value.trim();
+    $("#sendTeam").textContent = "Przekaż zespołowi (" + n + ")";
+    $("#routeHint").textContent = !inChat()
+      ? "Dostępne w trybie ChatGPT."
+      : state.paused
+        ? "STOP jest włączony. Zadania będą czekały na wznowienie."
+        : "Prywatne szkice w kolejce ChatGPT. Bez publikowania.";
+  }
+  function plan() {
+    const t = form.elements.brief.value.trim(),
+      picks = t ? suggest(t, b.channels) : [];
+    const item = (k) => {
+      const [key, c] = k.split(":");
+      return (
+        '<label class="part"><input type="checkbox" name="parts" value="' +
+        esc(k) +
+        '" ' +
+        (picks.includes(k) ? "checked" : "") +
+        ">" +
+        avatar(keys.indexOf(key)) +
+        "<span><b>" +
+        esc(roles[key][0]) +
+        " · " +
+        esc(c === "Brief" ? "Wewnętrzne" : c) +
+        "</b><small>" +
+        esc(specialties[key]) +
+        "</small></span></label>"
+      );
+    };
+    $("#parts").innerHTML = picks.map(item).join("");
+    $("#moreParts").innerHTML = opts
+      .filter((k) => !picks.includes(k))
+      .map(item)
+      .join("");
+    update();
+  }
+  let manual = false;
+  form.onchange = (e) => {
+    if (e.target.type === "checkbox") {
+      manual = true;
+      update();
+    }
+  };
+  form.elements.brief.oninput = () => (manual ? update() : plan());
+  form.querySelector("[data-act=suggest]").onclick = () => {
+    manual = false;
+    plan();
+  };
+  plan();
+}
+let focusJob = "";
+function trail(j) {
+  const f = j.flow;
+  return (
+    "<details><summary>Przekazania i uzasadnienia ocen</summary>" +
+    f.history
+      .map(
+        (x) =>
+          "<p>" +
+          esc(
+            clock(x.at).replace("T", " ") +
+              " · " +
+              flowRoles[x.phase][0] +
+              (x.score == null
+                ? ""
+                : " · " +
+                  x.score +
+                  "% · " +
+                  (x.pass ? "Zaliczone" : "Do poprawy")),
+          ) +
+          "</p>" +
+          (x.note
+            ? "<pre>" + esc(x.note + "\n" + x.reasons.join("\n")) + "</pre>"
+            : ""),
+      )
+      .join("") +
+    (f.research
+      ? "<details><summary>Ostatni research i źródła</summary><pre>" +
+        esc(f.research) +
+        "</pre></details>"
+      : "") +
+    "</details>"
+  );
+}
+function progressPanel() {
+  const list = jobs().filter(
+    (j) => j.flow && !["rejected", "superseded"].includes(j.status),
+  );
+  const j = list.find((x) => x.id === focusJob) || list.find(active) || list[0],
+    f = j?.flow;
+  if (!j && tab !== "Zespół") return "";
+  const route = ["manager", ...Object.keys(flowRoles)],
+    pos = route.indexOf(f?.phase);
+  const last = f?.history.at(-1),
+    back = last?.pass === false && pos < route.indexOf(last.phase);
+  const stopped =
+    j && (state.paused || state.draftSource !== "chatgpt") && pos < 5;
+  const live =
+    j &&
+    !stopped &&
+    (j.status === "chat_wait" || (pos === 5 && j.status === "review")) &&
+    Date.now() - Date.parse(last?.at || j.created) < 40000;
+  const line = route
+    .map((k, i) => {
+      const [title, info] =
+        k === "manager"
+          ? ["Menedżer", "Podział pracy"]
+          : k === "write" && j
+            ? [
+                roles[f.author][0],
+                f.target === "Brief" ? "Materiał wewnętrzny" : f.target,
+              ]
+            : flowRoles[k];
+      return (
+        (i
+          ? '<div class="arrow ' +
+            (i === pos && !back && live ? "pulse" : "") +
+            '">→</div>'
+          : "") +
+        '<div class="node ' +
+        (pos === i ? "here" : pos > i ? "done" : "") +
+        '">' +
+        (i === 5
+          ? "<strong>◎</strong>"
+          : avatar([0, 7, 2, keys.indexOf(f?.author || "content"), 5][i])) +
+        "<b>" +
+        esc(title) +
+        "</b><small>" +
+        esc(info) +
+        "</small></div>"
+      );
+    })
+    .join("");
+  const caption = !j
+    ? "Schemat pracy · Podaj pomysł menedżerowi poniżej."
+    : j.status === "blocked"
+      ? j.error
+      : pos === 5
+        ? "Audyt " + last.score + "% · " + status[j.status]
+        : (stopped
+            ? "Wstrzymano"
+            : j.status === "review"
+              ? "Wynik czeka na przekazanie"
+              : "W kolejce ChatGPT") +
+          " · " +
+          flowRoles[f.phase][0];
+  return (
+    '<section class="progressGroup"><div class="row"><h3>Przebieg pracy</h3>' +
+    (j
+      ? '<select id="flowPick" aria-label="Wybierz zadanie">' +
+        list
+          .map(
+            (x) =>
+              '<option value="' +
+              esc(x.id) +
+              '" ' +
+              (j.id === x.id ? "selected" : "") +
+              ">" +
+              esc(
+                roles[x.flow.author][0] +
+                  " · " +
+                  x.flow.target +
+                  " · " +
+                  x.goal.slice(0, 80),
+              ) +
+              "</option>",
+          )
+          .join("") +
+        "</select>" +
+        btn("job", "Szczegóły", j.id)
+      : btn("manager", "Podaj pomysł", "", "primary")) +
+    '</div><div class="pathway">' +
+    line +
+    "</div>" +
+    (back
+      ? '<p class="returnPath ' +
+        (live ? "pulse" : "") +
+        '">' +
+        esc(
+          flowRoles[f.phase][0] +
+            " ← " +
+            flowRoles[last.phase][0] +
+            " · " +
+            last.score +
+            "% · " +
+            last.note,
+        ) +
+        "</p>"
+      : "") +
+    '<div class="row"><span role="status">' +
+    esc(caption) +
+    "</span><small>Weryfikacja i audyt ≥ 90% · Publikacja wymaga Twojej zgody</small></div></section>"
+  );
+}
+function flowView(j) {
+  popup(
+    "<small>" +
+      esc(b.name + " / " + flowRoles[j.flow.phase][0]) +
+      "</small><h2>" +
+      esc(j.goal) +
+      "</h2><p>" +
+      esc(
+        j.error ||
+          (state.paused
+            ? "Wstrzymano"
+            : j.status === "review"
+              ? "Odbieram wynik"
+              : "Oczekuje na ChatGPT"),
+      ) +
+      "</p>" +
+      trail(j) +
+      (j.flow.text
+        ? "<details><summary>Tekst przed akceptacją</summary><pre>" +
+          esc(j.flow.text) +
+          "</pre></details>"
+        : "") +
+      (j.status === "blocked"
+        ? btn("retryFlow", "Ponów etap", j.id, "primary")
+        : "") +
+      btn("reject", "Odrzuć zadanie", j.id),
+  );
+}
+
 async function attachReport(key) {
   const form = $("#new"),
     brand = b.id,
@@ -665,7 +1064,7 @@ function agent(key, withStats = true) {
           .filter((j) => j.agent === key)
           .reduce((a, j) => a + cost(j), 0),
       ) +
-      ' • Brief pozostaje wewnętrzny. Projektanci AI przygotowują tekstowe wytyczne.</p><form id="new"><input type="hidden" name="agent" value="' +
+      ' • Brief to materiał wewnętrzny.</p><form id="new"><input type="hidden" name="agent" value="' +
       key +
       '">' +
       select("channel", "Kanał", [...opts, "Brief"]) +
@@ -678,14 +1077,15 @@ function agent(key, withStats = true) {
       area("body", "Wklej gotowy szkic, aby pominąć AI") +
       "</details>" +
       (inChat()
-        ? "<p>Bez płatnego API. Puste pole treści kieruje zadanie do kolejki ChatGPT.</p>"
+        ? "<p>Bez płatnego API. Puste pole treści uruchamia po wznowieniu kolejki research i audyt ChatGPT.</p>"
         : "") +
       submit("Dodaj zadanie") +
-      "</form><h3>Historia</h3>" +
+      "</form><details><summary>Historia zadań</summary>" +
       jobs()
         .filter((j) => j.agent === key)
         .map((j) => card(j))
-        .join(""),
+        .join("") +
+      "</details>",
   );
   if ($("#analysisState")) {
     const form = $("#new"),
@@ -1115,7 +1515,7 @@ function setup(c) {
   popup(
     "<h2>" +
       (g ? "Google" : li ? "LinkedIn" : "Meta • Facebook i Instagram") +
-      '</h2><p>Jednorazowa konfiguracja dla wszystkich marek. Użyj własnej aplikacji. Zapis zastąpi jej poprzednie dane do logowania.</p><ol><li><a target="_blank" rel="noopener noreferrer" href="' +
+      '</h2><p>Tylko raz dla wszystkich marek. Potem wybierz markę, kliknij Połącz i wskaż konto. Sekret jest szyfrowany na serwerze. Wklej go wyłącznie w tym formularzu, nigdy w wiadomości. Zapis zastąpi poprzednie ustawienia aplikacji.</p><ol><li><a target="_blank" rel="noopener noreferrer" href="' +
       (g
         ? "https://console.cloud.google.com/auth/clients"
         : li
@@ -1126,12 +1526,15 @@ function setup(c) {
         ? "Wybierz projekt i skonfiguruj Google Auth Platform (Branding, Audience, Data Access). W trybie testowym dodaj swoje konto testowe. Utwórz klienta OAuth typu Web application. Włącz Analytics Admin API i Analytics Data API. Dla Profilu Firmy potrzebne są też Business Profile Performance, Business Information i Account Management API oraz dostęp business.manage. Panel tylko odczytuje raporty."
         : li
           ? "Dla profilu dodaj Sign In with LinkedIn using OpenID Connect i Share on LinkedIn. Dla strony firmy potrzebny jest dostęp do Community Management API z r_organization_admin i w_organization_social."
-          : "Włącz Facebook Login. Dla strony wymagane są pages_show_list, pages_read_engagement i pages_manage_posts. Dla Instagrama dodaj instagram_basic i instagram_content_publish. Do analizy wymagane są read_insights lub instagram_manage_insights. Sprawdź wymagania weryfikacji aplikacji.") +
+          : "Zaloguj się prywatnym kontem Facebook, które zarządza stronami. Przy łączeniu wybierz właściwą stronę marki. Włącz Facebook Login. Dla strony wymagane są pages_show_list, pages_read_engagement i pages_manage_posts. Dla Instagrama dodaj instagram_basic i instagram_content_publish. Do analizy wymagane są read_insights lub instagram_manage_insights. Sprawdź wymagania weryfikacji aplikacji.") +
       '</li><li>Dodaj adres powrotu OAuth.</li></ol><input aria-label="Adres powrotu" readonly value="https://lilkangoomedia.com/.netlify/functions/social-return" id="redirect">' +
       btn("copy-url", "Kopiuj adres") +
       '<form id="setup" autocomplete="off"><input type="hidden" name="channel" value="' +
       c +
       '">' +
+      (g
+        ? '<label>Uzupełnij z pliku JSON Google (opcjonalnie)<input type="file" id="googleImport" accept=".json,application/json"></label><p>Plik jest odczytywany lokalnie. Dane klienta trafią do serwera LKM po wybraniu „Zapisz aplikację”.</p>'
+        : "") +
       input("client", li || g ? "Client ID" : "App ID") +
       "<label>" +
       (li || g ? "Client Secret" : "App Secret") +
@@ -1152,7 +1555,7 @@ async function connectAction(a, k) {
   }
   if (a === "unlink") {
     if (
-      confirm(
+      await ask(
         "Odłączyć " +
           k +
           " dla " +
@@ -1232,23 +1635,164 @@ async function boot() {
     );
   });
 }
+let gallery = [],
+  picked = [],
+  page = 0;
+function assets() {
+  return [
+    ...media().filter((m) => !m.type.startsWith("audio")),
+    ...(b.id === "lkm" ? gallery : []),
+  ];
+}
 function library() {
+  picked = [];
+  gallery = [];
+  page = 0;
   return (
-    '<section><h2>Prywatne oryginały</h2><input id="upload" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,audio/mpeg" multiple><p>Do 50 MiB na plik. Zdjęcia i wideo możesz przygotować lokalnie w przeglądarce.</p>' +
-    btn("studio", "Otwórz montaż") +
-    '<div class="grid">' +
-    media()
-      .map(
-        (m) =>
-          "<article>" +
-          esc(m.name) +
-          "<br>" +
-          btn("preview", "Podgląd", m.key) +
-          "</article>",
-      )
-      .join("") +
-    "</div></section>"
+    '<div class="pageHead"><div><h1>Studio</h1><p>' +
+    esc(b.name) +
+    ' · Wybierz zdjęcia lub filmy w kolejności montażu.</p></div><div class="row"><label class="addFile">＋ Dodaj pliki<input id="upload" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,audio/mpeg" multiple></label>' +
+    btn("studio", "Otwórz montaż", "", "primary") +
+    '</div></div><p id="catalogStatus" role="status">' +
+    (b.id === "lkm"
+      ? "Ładuję bibliotekę strony…"
+      : "Prywatne materiały tej marki.") +
+    '</p><div class="row"><input type="search" aria-label="Szukaj zdjęcia" id="imageQuery" placeholder="Szukaj zdjęcia po nazwie"><span id="pickCount"></span>' +
+    btn("clear-clips", "Wyczyść wybór") +
+    '</div><div class="frames" id="frames"></div><div class="row" id="pages"></div><div id="audioList"></div>'
   );
+}
+async function catalog() {
+  const target = $("#catalogStatus");
+  paintGrid();
+  $("#audioList").innerHTML = media()
+    .filter((m) => m.type.startsWith("audio"))
+    .map((m) => btn("preview", "♫ " + m.name, m.key))
+    .join("");
+  if (b.id !== "lkm") return;
+  try {
+    const data = await api(null, "?catalog=lkm");
+    if (!target.isConnected || b.id !== "lkm") return;
+    gallery = data.images;
+    target.textContent =
+      gallery.length +
+      " zdjęć z biblioteki LKM · " +
+      media().length +
+      " plików prywatnych. Oryginały pozostają bez zmian.";
+    paintGrid();
+  } catch (e) {
+    target.textContent = "Biblioteka strony niedostępna. " + e.message;
+  }
+}
+function paintGrid() {
+  const grid = $("#frames");
+  if (!grid) return;
+  const q = $("#imageQuery").value.toLowerCase();
+  const arr = assets().filter((m) => m.name.toLowerCase().includes(q));
+  const total = Math.max(1, Math.ceil(arr.length / 24));
+  page = Math.max(0, Math.min(total - 1, page));
+  grid.innerHTML =
+    arr
+      .slice(page * 24, page * 24 + 24)
+      .map((m) => {
+        const n = picked.indexOf(m.key);
+        return (
+          '<button class="frame" data-act="clip" data-key="' +
+          esc(m.key) +
+          '" aria-pressed="' +
+          (n >= 0) +
+          '">' +
+          (m.type.startsWith("image")
+            ? '<img loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" ' +
+              (m.url ? 'src="' + esc(m.url) + '"' : 'data-private="1"') +
+              ">"
+            : '<span class="film">▷ Film</span>') +
+          "<b>" +
+          esc(n < 0 ? "+" : n + 1) +
+          "</b><span>" +
+          esc(m.name) +
+          "</span></button>"
+        );
+      })
+      .join("") || "<p>Brak pasujących materiałów.</p>";
+  grid.querySelectorAll("img").forEach((img) => {
+    img.onerror = () => {
+      img.alt = "Brak podglądu";
+      img.closest("button").disabled = true;
+    };
+    if (img.dataset.private)
+      storage(img.closest("button").dataset.key)
+        .then((u) => {
+          if (img.isConnected) img.src = u;
+          else URL.revokeObjectURL(u);
+        })
+        .catch(() => (img.alt = "Błąd odczytu"));
+  });
+  $("#pickCount").textContent = "Wybrano " + picked.length + " / 12";
+  $("#pages").innerHTML =
+    (page ? btn("page", "← Poprzednie", "-1") : "") +
+    "<span>Strona " +
+    (page + 1) +
+    " z " +
+    total +
+    "</span>" +
+    (page < total - 1 ? btn("page", "Następne →", "1") : "");
+}
+function studio() {
+  const chosen = picked
+    .map((k) => assets().find((m) => m.key === k))
+    .filter(Boolean);
+  if (!chosen.length)
+    return notice("Wybierz przynajmniej jedno zdjęcie lub film.");
+  popup(
+    "<small>" +
+      esc(b.name) +
+      ' / Studio</small><h2>Przygotuj montaż</h2><form id="studio"><div class="filmstrip">' +
+      chosen
+        .map(
+          (m, i) =>
+            '<label><input type="hidden" name="clip" value="' +
+            esc(m.key) +
+            '">' +
+            (m.url ? '<img alt="" src="' + esc(m.url) + '">' : "") +
+            esc(i + 1 + ". " + m.name) +
+            "</label>",
+        )
+        .join("") +
+      '</div><div class="editFields">' +
+      select(
+        "kind",
+        "Eksport",
+        ["JPEG", "Wideo"],
+        chosen.length > 1 ? "Wideo" : "JPEG",
+      ) +
+      select("format", "Rozmiar", ["1080x1350", "1080x1920", "1080x1080"]) +
+      "</div>" +
+      input("title", "Napis na obrazie") +
+      '<div class="editFields">' +
+      input("seconds", "Długość filmu (3–30 s)", 20, "number") +
+      select("music", "Ścieżka audio", [
+        ["", "Bez muzyki"],
+        ...media()
+          .filter((m) => m.type.startsWith("audio"))
+          .map((m) => [m.key, m.name]),
+      ]) +
+      "</div>" +
+      select("logo", "Logo", [
+        ["", "Bez logo"],
+        ...assets()
+          .filter((m) => m.type.startsWith("image"))
+          .map((m) => [m.key, m.name]),
+      ]) +
+      submit("Przygotuj podgląd") +
+      '</form><canvas hidden></canvas><div id="render"></div>',
+  );
+  const kind = $("#studio [name=kind]");
+  kind.onchange = () => {
+    $("#studio [name=seconds]").closest(".editFields").hidden =
+      kind.value === "JPEG";
+  };
+  kind.onchange();
 }
 function draw() {
   const a = stats(state, b, clock(Date.now()).slice(0, 10));
@@ -1358,6 +1902,7 @@ function draw() {
     " · Nikozja</div>" +
     (tab === "Marka" ? btn("add", "+ Marka") : "") +
     tabs[tab]();
+  if (tab === "Media") catalog();
   if (tab === "Integracje") networks();
   if (tab === "Wyniki") live();
   else snapshots = {};
@@ -1430,44 +1975,14 @@ async function preview(key) {
   el.append(item);
   item.src = await storage(key);
 }
-function studio() {
-  const assets = media().filter((m) => !m.type.startsWith("audio"));
-  popup(
-    '<h2>Studio • nowa kopia</h2><form id="studio">' +
-      assets
-        .map((m) =>
-          box("clip", m.name, false).replace(
-            'name="clip"',
-            'name="clip" value="' + m.key + '"',
-          ),
-        )
-        .join("") +
-      select("format", "Format", ["1080x1350", "1080x1920", "1080x1080"]) +
-      input("title", "Napis") +
-      select("logo", "Logo z biblioteki", [
-        ["", "Brak"],
-        ...assets
-          .filter((m) => m.type.startsWith("image"))
-          .map((m) => [m.key, m.name]),
-      ]) +
-      select("music", "Własna muzyka z licencją", [
-        ["", "Bez muzyki"],
-        ...media()
-          .filter((m) => m.type.startsWith("audio"))
-          .map((m) => [m.key, m.name]),
-      ]) +
-      input("seconds", "Czas filmu w sekundach (3–30)", 20, "number") +
-      select("kind", "Eksport", ["JPEG", "Wideo"]) +
-      submit("Przygotuj podgląd") +
-      '</form><canvas hidden></canvas><div id="render"></div>',
-  );
-}
 async function render(f) {
   const keys = f.getAll("clip"),
     movie = f.get("kind") === "Wideo",
     seconds = Number(f.get("seconds"));
   if (!keys.length || keys.length > 12 || seconds < 3 || seconds > 30)
     throw Error("Wybierz 1–12 materiałów i 3–30 sekund");
+  if (!movie && keys.length > 1)
+    throw Error("Dla kilku ujęć wybierz Wideo. JPEG wymaga jednego zdjęcia.");
   const canvas = $("canvas"),
     ctx = canvas.getContext("2d"),
     target = $("#render");
@@ -1477,9 +1992,10 @@ async function render(f) {
   canvas.hidden = false;
   target.textContent = "Przygotowuję…";
   async function source(key) {
-    const type = media()
-      .find((m) => m.key === key)
-      .type.split("/")[0];
+    const asset =
+      assets().find((m) => m.key === key) || media().find((m) => m.key === key);
+    if (!asset) throw Error("Nie znaleziono materiału");
+    const type = asset.type.split("/")[0];
     const el = document.createElement(type === "image" ? "img" : type);
     el.muted = true;
     el.playsInline = true;
@@ -1487,6 +2003,11 @@ async function render(f) {
     await new Promise((ok, no) => {
       el[type === "image" ? "onload" : "onloadeddata"] = ok;
       el.onerror = () => no(Error("Nieobsługiwany format"));
+      if (asset.url) {
+        el.crossOrigin = "anonymous";
+        el.src = asset.url;
+        return;
+      }
       storage(key)
         .then((u) => (el.src = u))
         .catch(no);
@@ -1618,7 +2139,41 @@ async function guard(fn) {
 document.addEventListener("change", (e) =>
   guard(async () => {
     const el = e.target;
+    if (el.id === "googleImport") {
+      const file = el.files[0],
+        form = el.form;
+      el.value = "";
+      if (!file) return;
+      form.elements.secret.value = "";
+      form.elements.client.value = "";
+      let app;
+      try {
+        if (file.size < 64000) app = JSON.parse(await file.text()).web;
+      } catch {}
+      if (!form.isConnected) return;
+      if (
+        typeof app?.client_id !== "string" ||
+        !app.client_id.endsWith(".apps.googleusercontent.com") ||
+        typeof app.client_secret !== "string" ||
+        !Array.isArray(app.redirect_uris) ||
+        !app.redirect_uris.includes($("#redirect").value)
+      )
+        throw Error(
+          "Pobierz JSON klienta Web application z prawidłowym adresem powrotu LKM.",
+        );
+      form.elements.client.value = app.client_id;
+      form.elements.secret.value = app.client_secret;
+      $("#err").textContent = "";
+      return;
+    }
+    if (el.id === "flowPick") {
+      focusJob = el.value;
+      el.closest(".progressGroup").outerHTML = progressPanel();
+      return;
+    }
     if (el.name === "brandPick") {
+      gallery = [];
+      picked = [];
       selected = el.value;
       lane = "active";
       roleFilter = search = "";
@@ -1651,6 +2206,7 @@ document.addEventListener("click", (e) =>
       }
       return;
     }
+    if (a === "retryFlow") return save({ op: a, id: k });
     if (a === "analyze") return analyst(k);
     if (a === "menu") {
       document.body.classList.toggle("collapsed");
@@ -1658,7 +2214,7 @@ document.addEventListener("click", (e) =>
     }
 
     if (a === "new-task") {
-      agent("content");
+      managerView();
       return;
     }
     if (a === "group") {
@@ -1722,6 +2278,41 @@ document.addEventListener("click", (e) =>
       const j = jobs().find((x) => x.engine === "portfolio-v1");
       if (j) editor(j);
     }
+    if (a === "manager" || (a === "agent" && k === "manager"))
+      return managerView();
+    if (a === "single-manager") return agent("manager");
+    if (a === "ending") {
+      const field = $("#edit [name=body]");
+      if (!field.value.trimEnd().endsWith(b.ending))
+        field.value = field.value.trimEnd() + "\n\n" + b.ending;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (a === "clip") {
+      if (picked.includes(k)) picked = picked.filter((x) => x !== k);
+      else if (picked.length >= 12) return notice("Limit to 12 ujęć.");
+      else picked.push(k);
+      $("#frames")
+        .querySelectorAll(".frame")
+        .forEach((btn) => {
+          const i = picked.indexOf(btn.dataset.key);
+          btn.setAttribute("aria-pressed", i >= 0);
+          btn.querySelector("b").textContent = i < 0 ? "+" : i + 1;
+        });
+      $("#pickCount").textContent = "Wybrano " + picked.length + " / 12";
+      return;
+    }
+    if (a === "clear-clips") {
+      picked = [];
+      paintGrid();
+      return;
+    }
+    if (a === "page") {
+      page += Number(k);
+      paintGrid();
+      $("#imageQuery").scrollIntoView();
+      return;
+    }
     if (a === "agent") agent(k);
     if (a === "job") editor(jobs().find((j) => j.id === k));
     if (a === "preview") {
@@ -1772,21 +2363,21 @@ document.addEventListener("click", (e) =>
     if (
       a === "pause" ||
       (a === "resume" &&
-        confirm(
+        (await ask(
           settings.publish
             ? "Wznowić generowanie i zatwierdzone publikacje wszystkich marek?"
             : "Wznowić przygotowanie szkiców? Publikacja pozostanie wyłączona.",
-        ))
+        )))
     )
       await save({ op: "pause", value: a === "pause" });
     if (a === "redo" && !jobs().find((j) => j.id === k).brief) {
-      const brief = prompt("Podaj nowe polecenie AI");
+      const brief = await ask("Podaj nowe polecenie AI", true);
       if (brief) await save({ op: a, id: k, brief });
       return;
     }
     if (a === "redo" || a === "reject") {
       if (
-        confirm(
+        await ask(
           a === "redo"
             ? inChat()
               ? "Zastąpić szkic zadaniem do wykonania w rozmowie ChatGPT?"
@@ -1801,12 +2392,12 @@ document.addEventListener("click", (e) =>
         f = new FormData($("#edit"));
       if (
         f.get("body") !== j.body ||
-        f.get("media") !== j.media ||
+        f.get("media") !== (j.media || "") ||
         f.get("at") !== (j.at ? clock(j.at) : "")
       )
         throw Error("Najpierw zapisz zmiany");
       if (
-        confirm(
+        await ask(
           "Potwierdzasz fakty, załącznik i termin dla " +
             b.name +
             " • " +
@@ -1847,12 +2438,13 @@ document.addEventListener("click", (e) =>
     }
     if (
       a === "batch" &&
-      confirm("Sprawdzono wszystkie treści, zdjęcia i terminy?")
+      (await ask("Sprawdzono wszystkie treści, zdjęcia i terminy?"))
     )
       await save({ op: "week", week: k, verified: true });
   }),
 );
 document.addEventListener("submit", (e) => {
+  if (e.target.method === "dialog") return;
   e.preventDefault();
   const form = e.target,
     f = new FormData(form),
@@ -1862,6 +2454,8 @@ document.addEventListener("submit", (e) => {
   if (submitter) submitter.disabled = true;
   guard(async () => {
     if (op === "setup") {
+      if (location.origin !== "https://lilkangoomedia.com")
+        throw Error("Otwórz panel na lilkangoomedia.com");
       form.elements.secret.value = "";
       await connect("setup", p.channel, {
         id: p.client.trim(),
@@ -1873,7 +2467,15 @@ document.addEventListener("submit", (e) => {
       notice("Zapisano. Wybierz Połącz i zaloguj się u dostawcy.");
       return;
     }
+    if (op === "delegate")
+      return save({
+        op,
+        batch: form.dataset.batch,
+        brief: p.brief,
+        parts: f.getAll("parts"),
+      });
     if (op === "dock") {
+      if (p.who === "manager") return managerView(p.request);
       agent(p.who);
       $("#new [name=brief]").value = p.request;
       return;
