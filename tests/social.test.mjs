@@ -28,7 +28,7 @@ const setup = (c) =>
   call(c, "setup", {
     id: "client-id.example.org",
     secret: "example-secret",
-    version: "v24.0",
+    version: c === "LinkedIn" ? "202606" : "v24.0",
   });
 async function login(c) {
   const { url, state, proof } = await call(c, "start");
@@ -155,4 +155,42 @@ test("fixed callback, no user-controlled redirect", async () => {
     "https://lilkangoomedia.com",
   );
   assert(!r.headers.get("location").includes("example.com"));
+});
+test("LinkedIn company mode lists approved admin pages only and stores a brand-scoped organization", async () => {
+  const c = "LinkedIn";
+  await setup(c);
+  const { state, proof, url } = await call(c, "start", { organization: true });
+  assert.equal(
+    new URL(url).searchParams.get("scope"),
+    "r_organization_admin w_organization_social",
+  );
+  global.fetch = async (url, opt) => {
+    if (url.includes("accessToken"))
+      return Response.json({ access_token: "test-token", expires_in: 3600 });
+    if (url.includes("organizationAcls"))
+      return Response.json({
+        elements: ["APPROVED", "REVOKED"].map((state, i) => ({
+          organization: "urn:li:organization:" + i,
+          role: "ADMINISTRATOR",
+          state,
+        })),
+      });
+    return Response.json({ localizedName: "Example" });
+  };
+  const result = await call(c, "finish", {
+    ticket: state,
+    code: "test",
+    proof,
+  });
+  assert.deepEqual(result.accounts, [
+    { id: "urn:li:organization:0", label: "Example" },
+  ]);
+  await call(c, "choose", {
+    ticket: result.ticket,
+    account: result.accounts[0].id,
+    proof,
+  });
+  const links = await savedLinks(db);
+  assert.equal(links.get("link-lkm-LinkedIn").id, "urn:li:organization:0");
+  assert(!links.has("link-other-LinkedIn"));
 });

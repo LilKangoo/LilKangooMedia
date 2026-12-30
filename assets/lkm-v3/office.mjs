@@ -1050,7 +1050,7 @@ async function networks() {
           const info =
             feeds[c]?.[1] ||
             (li
-              ? "Profil osobisty · post tekstowy"
+              ? "Strona firmy lub profil osobisty · post tekstowy"
               : ig
                 ? "Konto profesjonalne połączone ze stroną · JPEG"
                 : "Meta Business Suite · strona i zdjęcia");
@@ -1085,11 +1085,16 @@ async function networks() {
               : (x.configured
                   ? btn(
                       "connect",
-                      x.connected ? "Połącz ponownie" : "Połącz",
+                      li
+                        ? "Połącz profil"
+                        : x.connected
+                          ? "Połącz ponownie"
+                          : "Połącz",
                       c,
                       "primary",
                     )
                   : btn("setup", "Skonfiguruj", c, "primary")) +
+                (li && x.configured ? btn("company", "Połącz firmę", c) : "") +
                 (x.connected || x.expired ? btn("unlink", "Odłącz", c) : "")) +
             "</div></article>"
           );
@@ -1118,9 +1123,9 @@ function setup(c) {
           : "https://developers.facebook.com/apps/") +
       '">Otwórz panel dostawcy ↗</a></li><li>' +
       (g
-        ? "Utwórz klienta OAuth typu aplikacja internetowa. Włącz Analytics Admin API i Analytics Data API. Dla Profilu Firmy potrzebne są też Business Profile Performance, Business Information i Account Management API oraz dostęp business.manage. Panel tylko odczytuje raporty."
+        ? "Wybierz projekt i skonfiguruj Google Auth Platform (Branding, Audience, Data Access). W trybie testowym dodaj swoje konto testowe. Utwórz klienta OAuth typu Web application. Włącz Analytics Admin API i Analytics Data API. Dla Profilu Firmy potrzebne są też Business Profile Performance, Business Information i Account Management API oraz dostęp business.manage. Panel tylko odczytuje raporty."
         : li
-          ? "Dodaj Sign In with LinkedIn using OpenID Connect i Share on LinkedIn."
+          ? "Dla profilu dodaj Sign In with LinkedIn using OpenID Connect i Share on LinkedIn. Dla strony firmy potrzebny jest dostęp do Community Management API z r_organization_admin i w_organization_social."
           : "Włącz Facebook Login. Dla strony wymagane są pages_show_list, pages_read_engagement i pages_manage_posts. Dla Instagrama dodaj instagram_basic i instagram_content_publish. Do analizy wymagane są read_insights lub instagram_manage_insights. Sprawdź wymagania weryfikacji aplikacji.") +
       '</li><li>Dodaj adres powrotu OAuth.</li></ol><input aria-label="Adres powrotu" readonly value="https://lilkangoomedia.com/.netlify/functions/social-return" id="redirect">' +
       btn("copy-url", "Kopiuj adres") +
@@ -1160,9 +1165,9 @@ async function connectAction(a, k) {
     }
     return;
   }
-  if (a === "connect") {
+  if (a === "connect" || a === "company") {
     const brand = b.id;
-    const r = await connect("start", k);
+    const r = await connect("start", k, { organization: a === "company" });
     if (brand !== b.id || tab !== "Integracje") return;
     sessionStorage.setItem(
       sessionKey,
@@ -1301,7 +1306,7 @@ function draw() {
     "Marka",
   ];
   root.innerHTML =
-    "<header>" +
+    '<header><a class="home-link" target="_top" href="/admin.html#dashboard">Admin</a>' +
     btn("menu", "◫") +
     select(
       "brandPick",
@@ -1320,7 +1325,7 @@ function draw() {
       "stop",
     ) +
     "</div></header>" +
-    "<nav><b><i>◩</i> LKM Office</b>" +
+    '<nav><b><i>◩</i> LKM Office</b><a class="admin-link" target="_top" href="/admin.html#dashboard">⌂　Admin</a><a class="admin-link" target="_top" href="/admin.html#media">▧　Zdjęcia</a>' +
     menu
       .map(
         (t) =>
@@ -1335,7 +1340,7 @@ function draw() {
           "</button>",
       )
       .join("") +
-    '<a target="_top" href="/admin.html#dashboard">← Panel LKM</a></nav>' +
+    "</nav>" +
     '<div class="statusline">' +
     (state.paused
       ? "STOP • wszystkie marki"
@@ -1633,7 +1638,11 @@ document.addEventListener("click", (e) =>
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const { act: a, key: k } = el.dataset;
-    if (["setup", "copy-url", "connect", "unlink", "choose"].includes(a)) {
+    if (
+      ["setup", "copy-url", "connect", "company", "unlink", "choose"].includes(
+        a,
+      )
+    ) {
       el.disabled = true;
       try {
         await connectAction(a, k);

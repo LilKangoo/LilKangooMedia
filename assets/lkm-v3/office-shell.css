@@ -23,3 +23,155 @@ body:has(#studioToolFrame[src="/admin-marketing.html"]) {
   ) {
   display: none;
 }
+/* Shared colours for the original CMS controls. */
+:root {
+  --bg: #18191d;
+  --side: #191b22;
+  --panel: #202228;
+  --panel2: #252831;
+  --panel3: #303441;
+  --stroke: #383c48;
+  --stroke2: #51596c;
+  --fg: #edf1fb;
+  --muted: #b3bbcb;
+  --subtle: #a7afc1;
+  --green: #c1ddff;
+  --green2: #89b6ef;
+  --r: 19px;
+}
+body.studio-body,
+.studio-auth {
+  background:
+    radial-gradient(ellipse at 2% 0%, #2b3343, transparent 55%),
+    radial-gradient(ellipse at 83% 92%, #242937, transparent 42%), #18191d;
+  background-attachment: fixed;
+}
+.studio-sidebar {
+  background: linear-gradient(145deg, #ffffff03, #10111566);
+  backdrop-filter: blur(18px);
+  border-color: #ffffff12;
+  padding: 18px 12px;
+  overflow-y: auto;
+}
+.studio-nav-group,
+.studio-breadcrumb,
+.studio-help,
+.studio-sidebar-footer {
+  color: #b1bbce;
+}
+.studio-nav button,
+.studio-nav a {
+  color: #cbd2e0;
+  border-radius: 12px;
+  font-weight: 450;
+}
+.studio-nav :is(button, a):hover,
+.studio-nav button.active,
+.studio-folder.active {
+  background: #abbcfd0c;
+  color: white;
+  border-color: #b9d1ff38;
+  box-shadow:
+    inset 0 0 9px #cedfff10,
+    0 0 18px #98b3ff1e;
+}
+.studio-brand,
+.studio-topbar,
+.studio-sidebar-footer {
+  border-color: #ffffff13;
+}
+.studio-topbar h1,
+.studio-head h1,
+.studio-card-head h2 {
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.studio-panel,
+.studio-kpi,
+.studio-tool-heading,
+.studio-auth-card {
+  background: linear-gradient(160deg, #ffffff05, #1a1b2199 45%, #353b474f);
+  border: 1px solid #ffffff15;
+  box-shadow:
+    0 4px 12px #0002,
+    inset 0 -1px 0 #ffffff22,
+    inset 0 1px 9px #ffffff04;
+  border-radius: 21px;
+}
+.studio-btn,
+.studio-btn.ghost,
+.studio-record button,
+.studio-search,
+.studio-input,
+.studio-select,
+.studio-textarea,
+.studio-place-order,
+.studio-segments,
+.studio-asset {
+  background: #171920;
+  color: #e3e9f5;
+  border-color: #ffffff20;
+}
+.studio-btn.primary,
+.studio-btn.primary:hover {
+  background: #edf5ff;
+  color: #141822;
+  border: 1px solid #ffffffc0;
+  box-shadow: 0 0 15px #b1caff20;
+  border-radius: 24px;
+}
+.studio-btn.gold {
+  background: #362e23;
+  color: #ffdd9e;
+  border-color: #786047;
+}
+.studio-dialog,
+.studio-dialog-head {
+  background: #20232b;
+  border-color: #464d5d;
+}
+.studio-auth-card p,
+.studio-head p,
+.studio-tool-heading p:not(.studio-eyebrow),
+.studio-field,
+.studio-field small,
+.studio-kpi small,
+.studio-kpi em,
+.studio-record-body small {
+  color: #b7c0d0;
+}
+.studio-kpi .kpi-icon,
+.record-symbol,
+.studio-media-quickdrop,
+.studio-dropzone,
+.studio-asset.selected,
+.studio-folder:hover {
+  background: #bac5ff0a;
+  color: #c6defe;
+  border-color: #829fc86b;
+}
+.studio-nav button:focus-visible,
+.studio-btn:focus-visible {
+  outline: 2px solid #c6defe;
+}
+@media (max-width: 740px) {
+  .studio-sidebar {
+    padding: 8px 12px;
+  }
+  .studio-nav[aria-label="Command Center"] {
+    flex-wrap: wrap;
+    padding: 4px 0;
+  }
+  .studio-nav[aria-label="Command Center"] button {
+    font-size: 12px;
+    padding: 6px;
+    min-height: 32px;
+  }
+  .studio-main,
+  .studio-content {
+    min-width: 0;
+  }
+  .studio-buttons {
+    flex-wrap: wrap;
+  }
+}

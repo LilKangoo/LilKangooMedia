@@ -11,6 +11,8 @@ const PAGE=36;
 // in an authenticated, same-origin workspace embedded inside this Command Center.
 // Never interpolate URL input into iframe sources; only this constant allowlist is used.
 const TOOL_PANELS=Object.freeze({
+ galleries:{title:'Galerie i zdjęcia',desc:'Klasyczny edytor zdjęć, opisów, okładek i kolejności w galeriach.',url:'/admin-legacy.html?embedded=1#galleries'},
+ photos:{title:'Biblioteka CMS',desc:'Zarządzaj zdjęciami w klasycznej bibliotece strony.',url:'/admin-legacy.html?embedded=1#media'},
  marketing:{title:'AI Marketing Office',desc:'Brand workspace, creative production and publication approvals.',url:'/admin-marketing.html'},
  services:{title:'Services & Pricing',desc:'Manage services, pricing models, packages and service descriptions.',url:'/admin-legacy.html?embedded=1#services'},
  inquiries:{title:'Enquiries & Bookings',desc:'Review incoming requests and booking enquiries.',url:'/admin-legacy.html?embedded=1#leads'},
@@ -57,7 +59,7 @@ function navHref(href,icon,label){return `<a href="${href}"><span class="nav-ico
 function shell(){app.innerHTML=`<div class="studio-shell">
  <aside class="studio-sidebar"><a class="studio-brand" href="/admin.html"><img src="/assets/lkm-v3/brand/logo-profile.png" alt="LilKangooMedia"><span><strong>LilKangooMedia</strong><small>Admin · Command Center</small></span></a>
   <div class="studio-nav-group">Overview & Content</div><nav class="studio-nav" aria-label="Command Center">
-  ${navButton('dashboard','⌂','Overview')}${navButton('media','▧','Master Media Library')}${navButton('projects','▱','Projects & Stories',state.galleries.length)}${navButton('collections','▣','Portfolio Collections')}${navButton('articles','▤','Articles & SEO')}${navButton('reviews','★','Customer Reviews')}${navButton('links','↗','Links Library')}
+  ${navButton('dashboard','⌂','Admin')}${navButton('media','▧','Biblioteka zdjęć')}${navButton('galleries','▥','Edytuj galerie')}${navButton('projects','▱','Projects & Stories',state.galleries.length)}${navButton('collections','▣','Portfolio Collections')}${navButton('photos','▦','Biblioteka CMS')}${navButton('articles','▤','Articles & SEO')}${navButton('reviews','★','Customer Reviews')}${navButton('links','↗','Links Library')}
   </nav><div class="studio-nav-group">Sales & Business</div><nav class="studio-nav" aria-label="Business administration">
    ${navButton('marketing','✦','AI Marketing Office')}${navButton('services','⚙','Services & Pricing')}${navButton('inquiries','✉','Enquiries & Bookings')}${navButton('crm','◈','Sales CRM')}${navButton('quotes','◇','Quotes & Proposals')}${navButton('calendar','◷','Availability Calendar')}${navButton('reports','▤','Sales Reports')}
   </nav><div class="studio-nav-group">Public Website</div><nav class="studio-nav" aria-label="Public links">
@@ -85,8 +87,8 @@ function dashboard(){
  const projects=state.galleries.filter(g=>galleryKind(g.portfolio_kind)==='project');
  const pub=state.stories.filter(s=>isStoryPublished(s,state.galleries.find(g=>g.id===s.gallery_id)));
  const pending=state.stories.filter(s=>!s.is_published);
- const buttons=`<button class="studio-btn primary" data-action="nav" data-tab="media">+ Manage media</button><button class="studio-btn gold" data-action="new-project" data-kind="project">+ Create project</button>`;
- return head('ONE WORKSPACE · ALL CREATIVE CONTENT','Welcome to your Command Center','Manage reusable photography, films, portfolio collections, project stories and publishing from one place.',buttons)+
+ const buttons=`<button class="studio-btn primary" data-action="upload">↑ Dodaj zdjęcia</button><button class="studio-btn" data-action="nav" data-tab="media">Biblioteka zdjęć</button><button class="studio-btn" data-action="nav" data-tab="galleries">Edytuj galerie</button><button class="studio-btn gold" data-action="new-project" data-kind="project">+ Create project</button>`;
+ return head('LILKANGOOMEDIA / ADMIN','Panel administracyjny','Zdjęcia, filmy, portfolio i publikacje na stronie.',buttons)+
  `<div class="studio-kpis">${stat('Unique media assets',state.assetCount,'▧','Canonical records · no duplicate uploads')}${stat('Projects',projects.length,'▱','Project workspace')}${stat('Published stories',pub.length,'▤','Stories behind the work')}${stat('Portfolio collections',state.galleries.filter(g=>galleryKind(g.portfolio_kind)==='collection').length,'▣','Curated visual folders')}</div>
  <div class="studio-columns"><section class="studio-panel studio-pad"><div class="studio-card-head"><h2>Portfolio & Projects</h2><button class="studio-btn ghost" data-action="nav" data-tab="projects">Manage ↗</button></div>
   <div class="studio-list">${state.galleries.slice(0,8).map(g=>`<div class="studio-record"><div class="record-symbol">${galleryKind(g.portfolio_kind)==='project'?'▱':'▣'}</div><div class="studio-record-body"><strong>${h(g.title)}</strong><small>${h(g.portfolio_kind||'collection')} · ${h(g.slug)} · ${isShownInPortfolio(g)?'Listed in Portfolio':'No separate Portfolio card'}</small></div>${pill(g.visibility)}<button data-action="open-project" data-id="${g.id}">Edit ↗</button></div>`).join('')||'<div class="studio-empty">No galleries found.</div>'}</div></section>
@@ -98,7 +100,7 @@ function folderButton(id,label,count,icon='▣'){
 function mediaView(){const active=state.assetById.get(state.activeAsset);
  const targets=state.galleries.filter(g=>g.visibility==='public');
  return head('CANONICAL MEDIA · REUSABLE ASSETS','Media Library','One original photograph or video, many assignments. Choose a project, portfolio collection or service without uploading the same file again.',
- '<button class="studio-btn" data-action="browse-index">⌕ Browse website files</button><button class="studio-btn" data-action="upload">↑ Upload photos</button><button class="studio-btn gold" data-action="add-source">+ Add image / YouTube</button>')+
+ '<button class="studio-btn" data-action="browse-index">⌕ Browse website files</button><button class="studio-btn" data-action="upload">↑ Dodaj zdjęcia</button><button class="studio-btn gold" data-action="add-source">+ Add image / YouTube</button>')+
  `<div class="studio-workspace">
  <section class="studio-panel studio-pad studio-folders"><div class="studio-card-head"><h3>Folders & Projects</h3></div><div class="folder-scroll">${folderButton('','All media',null,'▧')}${state.galleries.map(g=>folderButton(g.id,g.title,null,g.portfolio_kind==='project'?'▱':'▣')).join('')}</div><p class="studio-help">Folders are logical assignments, not copies of your original images.</p></section>
  <section class="studio-panel studio-pad studio-media-main"><div class="studio-card-head"><h2>${state.folder?h(state.galleries.find(g=>g.id===state.folder)?.title||'Folder'):'All media assets'}</h2><span class="studio-pill">${countTitle(state.assetCount)} results</span></div>
@@ -118,7 +120,7 @@ function inspector(a){if(!a)return `<p class="studio-eyebrow">INSPECTOR</p><h2>S
  <label class="studio-field">Tags (comma-separated)<input class="studio-input" name="tags" value="${h((a.tags||[]).join(', '))}" maxlength="450"></label>
  <label class="studio-field">Internal description<textarea class="studio-textarea" name="description" maxlength="1500">${h(a.description||'')}</textarea></label><p class="studio-help">These are master-library metadata. Existing per-gallery captions, ALT text and video titles stay independent. Edit them in the current gallery editor when needed.</p>
  <button class="studio-btn gold" type="submit" data-busy-lock>Save metadata</button></form><hr class="studio-form-divider">
- <div class="studio-card-head"><h3>Assignments & usage</h3><div class="studio-buttons">${a.media_type==='image'?`<button type="button" class="studio-btn gold" data-action="choose-cover" data-id="${a.id}">★ Set as cover photo</button>`:''}<button type="button" class="studio-btn primary" data-action="assign">+ Assign</button></div></div>
+ <div class="studio-card-head"><h3>Assignments & usage</h3><div class="studio-buttons">${a.media_type==='image'?`<button type="button" class="studio-btn gold" data-action="choose-cover" data-id="${a.id}">★ Ustaw jako okładkę</button>`:''}<button type="button" class="studio-btn primary" data-action="assign">+ Assign</button></div></div>
  ${uses.length?uses.map(p=>{const dest=p.gallery_id?state.galleries.find(g=>g.id===p.gallery_id)?.title:state.services.find(s=>s.slug===p.service_slug)?.title;
  return `<div class="studio-placement"><div style="flex:1;min-width:0"><strong>${h(dest||p.service_slug||'Gallery')}</strong><small>${p.gallery_id?'Gallery / Project':'Service'} · ${h(p.visibility)}</small><div class="studio-place-tools"><label>Order <input class="studio-place-order" data-place-order="${p.id}" type="number" value="${Number(p.display_order||100)}" min="0" max="100000"></label><button type="button" class="studio-btn ghost" data-action="save-order" data-asset="${a.id}" data-place-id="${p.id}" data-gallery="${p.gallery_id||''}" data-service="${h(p.service_slug||'')}" data-next="${h(p.visibility)}">Save</button>${a.media_type==='image'&&p.gallery_id&&p.legacy_photo_id&&p.visibility==='public'?`<button type="button" class="studio-btn gold" data-action="set-cover" data-gallery="${p.gallery_id}" data-photo="${p.legacy_photo_id}">Set cover</button>`:''}</div></div><div class="studio-placement-actions"><button type="button" class="studio-btn ${p.visibility==='public'?'danger':'primary'}" data-action="toggle-place" data-asset="${a.id}" data-gallery="${p.gallery_id||''}" data-service="${h(p.service_slug||'')}" data-next="${p.visibility==='public'?'hidden':'public'}" data-order="${p.display_order||100}">${p.visibility==='public'?'Hide':'Publish'}</button><button type="button" class="studio-btn danger studio-unassign-btn" data-action="remove-place" data-place-id="${p.id}" data-asset="${a.id}" aria-label="Remove assignment from ${h(dest||p.service_slug||'gallery')}">× Remove</button></div></div>`}).join(''):'<p class="studio-help">No assignments yet. Add this asset to a collection, project or service.</p>'}
  <p class="studio-help">Hide keeps an assignment for later. Remove disconnects it from this destination (and its public gallery or service) but never deletes the original file, YouTube video or other assignments. Cover photos must be replaced before removal.</p>`;
@@ -346,16 +348,17 @@ async function refreshSection(){
  try{state.error='';await loadBase();await loadAssets();shell()}catch(e){state.error=safeError(e);shell();toast('Reload failed: '+safeError(e),true)}
 }
 async function changeTab(next,{updateHash=true}={}){
- if(!ALLOWED_TABS.has(next))return;
+ if(!ALLOWED_TABS.has(next)||!state.ready)return;
  // Only navigate after a confirmed selection, keeping a single /admin.html address.
  state.tab=next;state.newProject=null;
- if(next==='media'&&!state.error)await loadAssets();
- shell();
+ if(next==='media'){try{await loadAssets();state.error=''}catch(e){state.error=safeError(e)}}
+ if(state.tab!==next||!state.ready)return;
+ shell();window.scrollTo(0,0);
  if(updateHash&&location.hash!=='#'+next)location.hash='#'+next;
 }
 window.addEventListener('hashchange',()=>{
  const next=tabFromLocation();
- if(next!==state.tab)void changeTab(next,{updateHash:false}).catch(e=>toast(safeError(e),true));
+ if(!state.ready){state.tab=next;return}if(next!==state.tab)void changeTab(next,{updateHash:false}).catch(e=>toast(safeError(e),true));
 });
 async function registerAsset(kind,source,title){const mtype=kind==='youtube'?'youtube':'image';const src=mtype==='youtube'?youtubeID(source):imageURL(source);
  if(!src)throw Error(mtype==='youtube'?'Enter a valid YouTube video or Shorts URL.':'Use an HTTPS photo URL or a /assets/... image path.');
@@ -371,7 +374,7 @@ async function handleAction(action,element){if(state.busy&&action!=='close-dialo
  if(action==='close-dialog'){closeDialog();return}
  if(action==='nav'){await changeTab(element.dataset.tab);return}
  if(action==='refresh'){await refreshSection();toast('Command Center refreshed.');return}
- if(action==='logout'){store.logout();showLogin();return}
+ if(action==='logout'){state.ready=false;store.logout();location.replace('/admin.html');return}
  if(action==='new-project'){state.newProject={title:'',slug:'',category:'Photography',description:'',portfolio_kind:element.dataset.kind==='collection'?'collection':'project',visibility:'review',show_in_portfolio:element.dataset.kind==='collection',display_order:100};state.tab=element.dataset.kind==='collection'?'collections':'projects';shell();return}
  if(action==='home-up'||action==='home-down'){
   const row=element.closest('.studio-home-row'),other=action==='home-up'?row?.previousElementSibling:row?.nextElementSibling;
@@ -467,7 +470,7 @@ async function handleForm(form){
   try{
    // Sequential on purpose: each RPC has an atomic legacy-public compatibility write.
    for(const asset of ids){for(const target of targets){try{await assignOne(asset,target,visibility,order);done++}catch(e){errors.push(safeError(e));}}}
-   closeDialog();state.selected.clear();await loadBase();await loadPlacements();await loadAssets();shell();
+   closeDialog();state.selected.clear();await loadBase();await loadPlacements();await loadAssets();if(state.tab==='dashboard'&&done){state.tab='media';history.replaceState(null,'','#media')}shell();
    toast(`${done} assignment(s) saved.${errors.length?' '+errors.length+' failed: '+errors[0]:''}`,!!errors.length);
   }catch(e){toast(safeError(e),true)}finally{setBusy(false)}return;
  }
@@ -557,7 +560,7 @@ async function handleForm(form){
     const src=base+'/storage/v1/object/public/portfolio/'+path;
     await registerAsset('image',src,file.name.replace(/\.[^.]+$/,'').replace(/[-_]/g,' '));done++;
    }catch(e){failed.push(file.name+': '+safeError(e));}}
-   closeDialog();state.uploadFiles=[];state.folder='';state.assetPage=0;state.mediaType='all';state.search='';await loadAssets();shell();
+   closeDialog();state.uploadFiles=[];state.folder='';state.assetPage=0;state.mediaType='all';state.search='';await loadAssets();if(state.tab==='dashboard'&&done){state.tab='media';history.replaceState(null,'','#media')}shell();
    toast(`${done} photo(s) uploaded to master library.${failed.length?' '+failed.length+' failed: '+failed[0]:''}`,!!failed.length);
   }catch(e){toast(safeError(e),true)}finally{setBusy(false)}return;
  }
@@ -570,6 +573,7 @@ app.addEventListener('load',event=>{
  try{
   const doc=frame.contentDocument;
   if(!doc||doc.location.origin!==location.origin||!doc.head)return;
+  if(frame.getAttribute('src')===TOOL_PANELS.marketing.url)return;
   doc.documentElement.classList.add('lkm-unified-embedded');
   if(!doc.querySelector('link[data-lkm-unified-theme]')){
    const link=doc.createElement('link');link.rel='stylesheet';
@@ -590,7 +594,7 @@ app.addEventListener('load',event=>{
     let target=paths[url.pathname]||'';
     if(url.pathname==='/admin.html'||url.pathname==='/admin-legacy.html'||url.pathname==='/admin-studio.html'){
       const key=url.hash.replace(/^#/,'');
-      target=({leads:'inquiries',services:'services',articles:'articles',galleries:'collections',media:'media'})[key]||tabFromLocation();
+      target=url.pathname==='/admin.html'?(key||'dashboard'):({leads:'inquiries',services:'services',articles:'articles',galleries:'galleries',media:'photos'})[key]||tabFromLocation();
     }
     if(!ALLOWED_TABS.has(target))return;
     e.preventDefault();void changeTab(target).catch(err=>toast(safeError(err),true));

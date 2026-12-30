@@ -1387,3 +1387,42 @@ dialog li {
     height: 25px;
   }
 }
+.recovery {
+  display: inline-block;
+  margin: 12px 20px;
+}
+body:has(#office nav) .recovery {
+  display: none;
+}
+nav .admin-link {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+}
+.admin-link:hover,
+.home-link:hover {
+  background: #ffffff0b;
+}
+.home-link {
+  display: none;
+  color: #edf5ff;
+  text-decoration: none;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: #ffffff0a;
+}
+body.collapsed .home-link {
+  display: inline-flex;
+}
+@media (max-width: 849px) {
+  nav .admin-link {
+    padding: 8px;
+  }
+  .home-link {
+    font-size: 11px;
+  }
+  body.collapsed .tools button:first-child {
+    display: none;
+  }
+}
