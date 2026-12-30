@@ -488,3 +488,35 @@ for (const code of [
     },
   );
 }
+test("ChatGPT mode leaves manual and calendar requests private without provider calls", async () => {
+  const { s, b } = setup();
+  s.draftSource = "chatgpt";
+  const j = make(s, b, { agent: "content", channel: "Brief", brief: "topic" });
+  assert.equal(j.status, "chat_wait");
+  plan(s, b, 7, "2027-01-01");
+  assert.ok(s.jobs.every((x) => x.status === "chat_wait"));
+  assert.equal(reserve(s, b, j, "2027-01-01"), null);
+  let calls = 0;
+  const get = fake(s, () => {
+    calls++;
+    return json({});
+  });
+  await tick();
+  assert.equal(calls, 0);
+  assert.equal(get().jobs[0].charges.length, 0);
+  apply(s, { op: "save", brand: b.id, id: j.id, body: "My private copy" });
+  assert.equal(j.status, "review");
+  assert.equal(j.approvedRev, undefined);
+  apply(s, { op: "redo", brand: b.id, id: j.id });
+  assert.equal(s.jobs[0].status, "chat_wait");
+  apply(s, { op: "reject", brand: b.id, id: s.jobs[0].id });
+  assert.equal(s.jobs[0].status, "rejected");
+});
+test("Switching to ChatGPT holds pending jobs without touching other data", () => {
+  const { s, b } = setup();
+  const j = make(s, b, { agent: "seo", channel: "Blog", brief: "write" });
+  s.draftSource = "chatgpt";
+  claim(s);
+  assert.equal(j.status, "chat_wait");
+  assert.equal(j.charges.length, 0);
+});
