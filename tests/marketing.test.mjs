@@ -1,0 +1,349 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { initial, apply, make, plan } from "../lib/marketing/core.mjs";
+import {
+  api,
+  tick,
+  claim,
+  publish,
+  reserve,
+} from "../lib/marketing/server.mjs";
+import { signed, command, webhook } from "../lib/marketing/whatsapp.mjs";
+import { utc, clock, stats } from "../assets/lkm-v3/office-model.mjs";
+Object.assign(process.env, {
+  SUPABASE_URL: "https://nvronzbkvwyyllbuidhw.supabase.co",
+  SUPABASE_ANON_KEY: "test",
+  SUPABASE_SERVICE_ROLE_KEY: "mock",
+  OPENAI_API_KEY: "fake",
+  MO_MODEL: "mock",
+  MO_INPUT_EUR_M: "1",
+  MO_OUTPUT_EUR_M: "4",
+  META_VERSION: "vXX",
+  MO_LKM_PAGE_TOKEN: "test",
+  MO_LKM_PAGE_ID: "test",
+  MO_LKM_IG_ID: "ig",
+  MO_LKM_LI_AUTHOR: "urn",
+  MO_LKM_LI_TOKEN: "test",
+  LI_VERSION: "test",
+});
+const json = (x, code = 200) => Response.json(x, { status: code });
+function setup() {
+  const s = initial(),
+    b = s.brands[1];
+  b.channels = ["Facebook", "Blog", "Instagram", "LinkedIn"];
+  b.daily = 1;
+  b.monthly = 2;
+  s.paused = false;
+  return { s, b };
+}
+function fake(s, external) {
+  let row = { payload: s, revision: 0 };
+  global.fetch = async (url, opts) => {
+    if (url.includes("rpc/lkm_is_admin"))
+      return json(opts.headers.Authorization === "Bearer admin");
+    if (!url.includes("/lkm_marketing?")) return external(url, opts);
+    if (opts.method === "PATCH") {
+      if (!url.endsWith("eq." + row.revision)) return json([]);
+      row = JSON.parse(opts.body);
+    }
+    return json([row]);
+  };
+  return () => row.payload;
+}
+const req = (token) =>
+  new Request("https://test", {
+    headers: { authorization: "Bearer " + token },
+  });
+test("admin RPC only; public, expired and ordinary denied", async () => {
+  fake(initial());
+  assert.equal((await api(req("user"))).status, 403);
+  assert.equal((await api(req("admin"))).status, 200);
+  assert.equal((await api(new Request("https://test"))).status, 403);
+});
+test("new brand, edit, unique leads, separate access", () => {
+  const { s, b } = setup();
+  apply(s, { op: "brand", data: { ...b, name: "Other" } });
+  const id = s.brands.at(-1).id;
+  assert.notEqual(id, b.id);
+  apply(s, { op: "brand", brand: id, data: { ...b, name: "Edited" } });
+  assert.equal(s.brands.at(-1).name, "Edited");
+  const p = { op: "lead", brand: id, name: "X", site: "https://example.com" };
+  apply(s, p);
+  assert.throws(() => apply(s, p));
+  apply(s, { ...p, brand: b.id });
+  const j = make(s, b, {
+    agent: "seo",
+    channel: "Blog",
+    body: "Title\nArticle",
+  });
+  assert.throws(() => apply(s, { op: "reject", brand: id, id: j.id }));
+});
+test("Nicosia DST and deduplicated planning 7/14/30", () => {
+  assert.throws(() => utc("2027-03-28T03:30"));
+  assert.throws(() => utc("2027-10-31T03:30"));
+  for (const n of [7, 14, 30]) {
+    const { s, b } = setup();
+    b.every = 1;
+    assert.equal(plan(s, b, n, "2027-03-25"), 4 * n);
+    assert.equal(plan(s, b, n, "2027-03-25"), 0);
+    assert(s.jobs.every((j) => clock(j.at).endsWith("10:00")));
+  }
+});
+test("batch approval, revise, Facebook URL, media scope, STOP", () => {
+  const { s, b } = setup(),
+    at = "2099-01-05T10:00";
+  const j = make(s, b, {
+    agent: "content",
+    channel: "Facebook",
+    body: b.ending,
+    at,
+  });
+  const p = { id: j.id, brand: b.id, verified: true };
+  apply(s, { ...p, op: "week", week: "2099-01-05" });
+  assert.equal(j.status, "approved");
+  apply(s, { ...p, op: "save", body: "https://example.org " + b.ending, at });
+  assert.equal(j.status, "review");
+  assert.throws(() => apply(s, { ...p, op: "approve" }));
+  assert.throws(() =>
+    apply(s, { ...p, op: "save", body: "x", media: "other" }),
+  );
+  apply(s, { op: "pause", value: true });
+  assert.equal(claim(s), false);
+});
+test("limits fail closed including pending call", () => {
+  const { s, b } = setup();
+  b.daily = 0;
+  const j = make(s, b, { agent: "content", channel: "Facebook", brief: "x" });
+  assert(!reserve(s, b, j, "2027-01-01"));
+  b.daily = 0.008;
+  assert(reserve(s, b, j, "2027-01-01"));
+  assert(!reserve(s, b, j, "2027-01-01"));
+  b.monthly = 0.001;
+  assert(!reserve(s, b, j, "2027-01-02"));
+  assert(stats(s, b, "2027-01-01").day > 0);
+});
+for (const channel of ["Facebook", "Blog"])
+  test(
+    channel + " AI → review → approve → concurrent workers → one receipt",
+    async () => {
+      const { s, b } = setup();
+      let calls = 0;
+      const body =
+        channel === "Blog" ? "Title\n<script>unsafe</script>" : b.ending;
+      make(s, b, {
+        agent: channel === "Blog" ? "seo" : "content",
+        channel,
+        brief: "test",
+        at: "2099-01-05T10:00",
+      });
+      const get = fake(s, (url, o) => {
+        if (url.includes("openai"))
+          return json({
+            status: "completed",
+            output: [{ content: [{ type: "output_text", text: body }] }],
+            usage: { input_tokens: 100, output_tokens: 100 },
+          });
+        calls++;
+        if (channel === "Blog") {
+          assert(!JSON.parse(o.body).body_html.includes("<script>"));
+          return json([{ id: "ok" }]);
+        }
+        return json({ id: "ok" });
+      });
+      await tick();
+      const x = get(),
+        j = x.jobs[0];
+      assert.equal(j.status, "review");
+      assert.equal(j.charges[0].cost, 0.0005);
+      apply(x, { op: "approve", brand: b.id, id: j.id, verified: true });
+      j.at = new Date(Date.now() - 1000).toISOString();
+      await Promise.all([tick(), tick()]);
+      await tick();
+      assert.equal(calls, 1);
+      assert.equal(get().jobs[0].receipt.id, "ok");
+    },
+  );
+test("429 retry waits and does not create second draft", async () => {
+  const { s, b } = setup();
+  make(s, b, { agent: "seo", channel: "Blog", brief: "x" });
+  let n = 0;
+  const get = fake(s, () =>
+    ++n === 1
+      ? json({}, 429)
+      : json({
+          status: "completed",
+          output: [{ content: [{ type: "output_text", text: "Good" }] }],
+        }),
+  );
+  await tick();
+  await tick();
+  assert.equal(n, 1);
+  get().jobs[0].retry = 0;
+  await tick();
+  assert.equal(get().jobs.length, 1);
+  assert.equal(get().jobs[0].body, "Good");
+});
+test("lost publication response never resends", async () => {
+  const { s, b } = setup();
+  const j = make(s, b, {
+    agent: "content",
+    channel: "Facebook",
+    body: b.ending,
+  });
+  Object.assign(j, {
+    status: "approved",
+    approvedRev: 1,
+    at: new Date().toISOString(),
+  });
+  let n = 0;
+  const get = fake(s, () => {
+    n++;
+    throw Error("timeout");
+  });
+  await tick();
+  await tick();
+  assert.equal(n, 1);
+  assert.equal(get().jobs[0].status, "uncertain");
+});
+test("Instagram and LinkedIn return external ids", async () => {
+  const { b } = setup();
+  global.fetch = async (url) =>
+    url.includes("object/sign")
+      ? json({ signedURL: "/signed" })
+      : url.includes("linkedin")
+        ? new Response(null, { status: 201, headers: { "x-restli-id": "li" } })
+        : json({ id: url.endsWith("publish") ? "ig" : "container" });
+  for (const [channel, expected] of [
+    ["LinkedIn", "li"],
+    ["Instagram", "ig"],
+  ])
+    assert.equal(
+      (
+        await publish(b, {
+          channel,
+          media: channel === "Instagram" ? "image" : "",
+          body: "x",
+          rev: 1,
+          approvedRev: 1,
+        })
+      ).id,
+      expected,
+    );
+});
+test("signed WhatsApp, deduplication, STOP, no short-circuit approval", async () => {
+  const raw = Buffer.from("abc"),
+    sig = "sha256=" + createHmac("sha256", "k").update(raw).digest("hex");
+  assert(signed(raw, sig, "k"));
+  assert(!signed(raw, sig, "bad"));
+  const { s } = setup(),
+    m = {
+      id: "a",
+      type: "text",
+      text: { body: "Przygotuj 5 postów dla CyprusEye na przyszły tydzień" },
+    };
+  command(s, m);
+  command(s, m);
+  assert.equal(s.jobs.length, 5);
+  command(s, { ...m, id: "b", text: { body: "Zatwierdzam post 123" } });
+  assert(s.jobs.every((j) => j.status === "queued"));
+  command(s, { ...m, id: "c", text: { body: "STOP" } });
+  assert(s.paused);
+});
+test("read-only insights, no CRM personal data and Google micros converted", async () => {
+  const { totals } = await import("../lib/marketing/insights.mjs");
+  const { b } = setup();
+  Object.assign(process.env, {
+    MO_LKM_META_AD_ACCOUNT: "123",
+    MO_LKM_META_AD_TOKEN: "fake",
+    MO_LKM_GOOGLE_CUSTOMER: "123",
+    MO_LKM_GOOGLE_REFRESH: "fake",
+    GOOGLE_CLIENT_ID: "test",
+    GOOGLE_CLIENT_SECRET: "test",
+    GOOGLE_DEVELOPER_TOKEN: "test",
+    GOOGLE_ADS_VERSION: "v25",
+  });
+  global.fetch = async (url, opts) => {
+    if (opts.method === "HEAD") {
+      assert(url.includes("select=id"));
+      return new Response(null, { headers: { "content-range": "0-1/2" } });
+    }
+    if (url.includes("insights"))
+      return json({
+        data: [{ campaign_id: "1", spend: "2.75", account_currency: "EUR" }],
+      });
+    if (url.includes("oauth2")) return json({ access_token: "test" });
+    assert(url.endsWith("googleAds:search"));
+    return json({
+      results: [
+        {
+          campaign: { id: "2" },
+          customer: { currencyCode: "EUR" },
+          metrics: { costMicros: "2500000" },
+        },
+      ],
+    });
+  };
+  assert.equal((await totals(b, "MO_LKM_", "crm")).bookings, 2);
+  assert.equal((await totals(b, "MO_LKM_", "google"))[0].spend, 2.5);
+  assert.equal((await totals(b, "MO_LKM_", "meta"))[0].spend, 2.75);
+});
+test("WhatsApp rejects forged signatures and ignores non-owner", async () => {
+  Object.assign(process.env, {
+    WA_OWNER: "111",
+    WA_PHONE_ID: "222",
+    WA_TOKEN: "test",
+    WA_VERIFY: "test",
+    META_APP_SECRET: "test",
+  });
+  const get = fake(initial());
+  const body = JSON.stringify({
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: "222" },
+              messages: [
+                {
+                  from: "333",
+                  timestamp: Date.now() / 1000,
+                  id: "1234",
+                  text: { body: "STOP" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const request = (key) =>
+    new Request("https://example.org", {
+      method: "POST",
+      body,
+      headers: {
+        "x-hub-signature-256":
+          "sha256=" + createHmac("sha256", key).update(body).digest("hex"),
+      },
+    });
+  assert.equal((await webhook(request("wrong"))).status, 403);
+  assert.equal((await webhook(request("test"))).status, 200);
+  assert.equal(get().seen.length, 0);
+});
+test("idle clock only wakes for due work and STOP clears wake time", async () => {
+  const { wake } = await import("../lib/marketing/server.mjs");
+  const { s, b } = setup();
+  assert.equal(wake(s), null);
+  const j = make(s, b, {
+    agent: "seo",
+    channel: "Blog",
+    body: "Title\nArticle",
+    at: "2099-01-05T10:00",
+  });
+  assert.equal(wake(s), null);
+  apply(s, { op: "approve", brand: b.id, id: j.id, verified: true });
+  assert.equal(wake(s), j.at);
+  s.paused = true;
+  assert.equal(wake(s), null);
+});
