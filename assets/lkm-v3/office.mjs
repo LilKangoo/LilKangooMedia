@@ -82,7 +82,7 @@ const status = {
   queued: "W kolejce",
   running: "Generowanie",
   approved: "Zatwierdzono",
-  review: "Do decyzji",
+  review: "Do sprawdzenia",
   published: "Opublikowano",
   sending: "Wysyłanie",
   blocked: "Blokada",
@@ -123,15 +123,20 @@ async function save(p) {
   await api(p);
   modal.close();
   newBrand = false;
-  if (p.op === "new" || p.op === "plan") tab = "Kalendarz";
+  if (p.op === "new") {
+    tab = "Biuro";
+    queueView = "active";
+  }
+  if (p.op === "plan") tab = "Kalendarz";
   await load();
-  notice("Zapisano");
+  if (p.op === "new") $(".inbox").scrollIntoView({block:"start"});
+  notice(p.op === "new" ? "Dodano zadanie marki " + b.name : "Zapisano");
 }
 function popup(html) {
   modal.innerHTML =
     '<div class="row">' +
     btn("close", "Zamknij ×") +
-    btn("pause", "STOP", "", "stop") +
+    btn("pause", "STOP • wszystkie marki", "", "stop") +
     '</div><p class="warn" id="err"></p>' +
     html;
   modal.showModal();
@@ -155,71 +160,59 @@ function commandFor(list) {
     ". Zapisz wyniki w tych samych zadaniach jako review, bez płatnego API, bez akceptacji i bez publikacji. Pomiń zmienione zadania i respektuj STOP."
   );
 }
-function chatBox() {
-  if (!inChat()) return "";
-  const pending = jobs().filter((j) => j.status === "chat_wait");
-  return (
-    "<section><h3>ChatGPT · prywatne szkice</h3><p>Wybierz agenta i dodaj temat. Skopiuj polecenie do rozmowy ChatGPT z dostępem do Supabase. Po zapisaniu szkiców kliknij Odśwież. Panel sam nie wywołuje modelu.</p>" +
-    (pending.length
-      ? btn(
-          "copy-chat",
-          "Kopiuj polecenie • " + pending.length,
-          "all",
-          "primary",
-        )
-      : "") +
-    "</section>"
-  );
-}
+let queueView = "active", teamOpen = false;
+const formats = {
+  content: "Post", seo: "Artykuł na blog", design: "Opis grafiki",
+  video: "Scenariusz wideo", manager: "Strategia", ads: "Brief reklamowy",
+  leads: "Analiza odbiorców", analytics: "Analiza wyników",
+};
+const groups = {
+  review: ["Do sprawdzenia", ["review"]],
+  waiting: ["W kolejce", ["chat_wait", "queued", "running", "sending"]],
+  issue: ["Problemy", ["blocked", "failed", "uncertain"]],
+};
 function office(a) {
-  const all = jobs(),
-    busy = all.filter((j) => ["running", "sending"].includes(j.status));
-  return (
-    tiles({
-      "Do decyzji": a.review,
-      "W kolejce": all.filter((j) => ["queued", "chat_wait"].includes(j.status))
-        .length,
-      Opublikowano: a.published,
-      "AI / dziś ≈": euro(a.day),
-      "AI / miesiąc ≈": euro(a.month) + " / " + b.monthly + " €",
-      "Limit reklam": b.ads + " €",
-    }) +
-    room(roles, all, status, esc, state.paused, b.name) +
-    chatBox() +
-    busy.map(card).join("") +
-    "<section><h2>Wymagają uwagi</h2>" +
-    (all
-      .filter((j) =>
-        ["chat_wait", "review", "blocked", "failed", "uncertain"].includes(
-          j.status,
-        ),
-      )
-      .slice(0, 6)
-      .map(card)
-      .join("") || "Brak oczekujących decyzji") +
-    "</section>"
-  );
+  const all = jobs();
+  const buckets = Object.fromEntries(Object.entries(groups).map(([key, [, states]]) =>
+    [key, all.filter(j => states.includes(j.status))]));
+  const active = [...buckets.issue, ...buckets.review, ...buckets.waiting];
+  const visible = queueView === "active" ? active : buckets[queueView];
+  const pending = all.filter(j => j.status === "chat_wait").length;
+  const filters = [["active", "Do obsługi", active.length],
+    ...Object.entries(groups).map(([key, [title]]) => [key, title, buckets[key].length])];
+  return `<section class="start">
+    <small>${esc(b.name)} · ${inChat() ? "ChatGPT" : "API"}</small>
+    <h2>Co chcesz przygotować?</h2>
+    <p>Wybierz format i opisz temat. Gotowy szkic znajdziesz w sekcji „Do sprawdzenia”.</p>
+    <div class="formats">${Object.entries(formats).slice(0,4).map(([k,t]) =>
+      btn("agent", "+ " + t, k)).join("")}</div>
+    ${state.paused ? '<p class="warn">STOP · Przetwarzanie zadań wszystkich marek jest wstrzymane.</p>' : ""}
+  </section>
+  <section class="inbox">
+    <div class="row"><h2>Zadania marki</h2>${btn("tab","Pełny kalendarz →","Kalendarz")}</div>
+    <div class="row filters">${filters.map(([k,t,n]) =>
+      `<button type="button" data-act="filter" data-key="${k}" aria-pressed="${queueView === k}">${t} <b>${n}</b></button>`).join("")}</div>
+    ${inChat() && pending && !state.paused && ["active","waiting"].includes(queueView)
+      ? `<details><summary>Chcesz przekazać zadania do ChatGPT ręcznie? (${pending})</summary>
+      <p>Skopiuj polecenie i wklej je do rozmowy z dostępem do Supabase. Po zapisaniu szkiców odśwież panel.</p>
+      ${btn("copy-chat","Kopiuj polecenie dla tej marki","all")}</details>` : ""}
+    ${visible.map(j => card(j)).join("") || `<p class="empty">${active.length ?
+      "Brak zadań w tym widoku." : "Kolejka jest pusta. Wybierz format powyżej, aby dodać zadanie."}</p>`}
+  </section>
+  <details id="team" ${teamOpen ? "open" : ""}><summary>Zespół i pozostałe zadania · strategia, reklamy, kontakty i analizy</summary>
+    ${room(roles, all, status, esc, state.paused, b.name)}</details>` +
+    tiles({Opublikowano: a.published, "AI / dziś ≈": euro(a.day),
+      "AI / miesiąc ≈": euro(a.month) + " / " + b.monthly + " €", "Limit reklam": b.ads + " €"});
 }
-function card(j) {
-  return (
-    '<div class="strip"><small>' +
-    esc(j.at ? clock(j.at).replace("T", " ") : "Bez daty") +
-    " · " +
-    j.channel +
-    " · " +
-    status[j.status] +
-    " · v" +
-    j.rev +
-    "</small><p>" +
-    esc((j.body || j.brief).slice(0, 135)) +
-    '</p><div class="row">' +
-    btn("job", "Otwórz " + j.id.slice(0, 8), j.id) +
-    " ≈ " +
-    euro(cost(j)) +
-    ' <span class="warn">' +
-    esc(j.error) +
-    "</span></div></div>"
-  );
+function card(j, inside = false) {
+  const label = j.status === "review" ? "Sprawdź szkic" :
+    j.status === "chat_wait" ? "Zobacz zlecenie" : "Szczegóły";
+  return `<div class="strip task"><div>
+    <small><strong>${esc(status[j.status])}</strong> · ${esc(j.channel)} · ${esc(j.at ? clock(j.at).replace("T"," ") : "Bez daty")} · v${esc(j.rev)}</small>
+    <p>${esc((j.body || j.brief || "").slice(0,135))}</p>
+    ${j.error ? '<span class="warn">' + esc(j.error) + '</span>' : ""}
+    ${cost(j) ? " ≈ " + euro(cost(j)) : ""}
+    </div>${inside === true ? "" : btn("job",label,j.id,j.status === "review" ? "primary" : "")}</div>`;
 }
 function editor(j) {
   const can = ["review", "approved", "chat_wait"].includes(j.status);
@@ -228,8 +221,8 @@ function editor(j) {
       esc(roles[j.agent][0]) +
       " · " +
       j.channel +
-      "</h2>" +
-      card(j) +
+      " · " + esc(b.name) + "</h2>" +
+      card(j, true) +
       (j.status === "chat_wait"
         ? btn("copy-chat", "Kopiuj polecenie do ChatGPT", j.id, "primary")
         : "") +
@@ -296,7 +289,7 @@ function agent(key) {
         : [];
   popup(
     "<h2>" +
-      roles[key][0] +
+      esc(formats[key] + " · " + b.name) +
       "</h2>" +
       (key === "manager" && b.id === "lkm"
         ? btn("portfolio-plan", "Plan z portfolio • 0 €", "", "primary") +
@@ -315,20 +308,20 @@ function agent(key) {
       ' • Brief pozostaje wewnętrzny. Projektanci AI przygotowują tekstowe wytyczne.</p><form id="new"><input type="hidden" name="agent" value="' +
       key +
       '">' +
-      select("channel", "Kanał", [...opts, "Brief"]) +
-      area("brief", "Polecenie dla AI") +
+      select("channel", "Kanał", [...opts, ["Brief", "Tylko wewnętrzny brief"]]) +
+      area("brief", "Opisz temat, odbiorców i cel materiału") +
       input("at", "Termin • Europe/Nicosia", "", "datetime-local") +
       "<details><summary>Własna treść bez kosztu API</summary>" +
       area("body", "Wklej gotowy szkic, aby pominąć AI") +
       "</details>" +
       (inChat()
-        ? "<p>Bez API. Po dodaniu zadania skopiuj polecenie z biura lub kalendarza do rozmowy ChatGPT.</p>"
+        ? "<p>Zadanie bez własnej treści trafi do kolejki ChatGPT. Panel nie uruchamia płatnego API.</p>"
         : "") +
-      submit("Dodaj zadanie") +
+      submit("Dodaj zadanie do biura") +
       "</form><h3>Historia</h3>" +
       jobs()
         .filter((j) => j.agent === key)
-        .map(card)
+        .map(j => card(j))
         .join(""),
   );
 }
@@ -528,6 +521,7 @@ function library() {
   );
 }
 function draw() {
+  if ($("#team")) teamOpen = $("#team").open;
   const a = stats(state, b, clock(Date.now()).slice(0, 10));
   const tabs = {
     Biuro: () => office(a),
@@ -553,7 +547,7 @@ function draw() {
     ' · NICOSIA</small><h1>AI Marketing Office</h1></div><div class="row">' +
     select(
       "brandPick",
-      "",
+      "Aktywna marka",
       state.brands.map((x) => [x.id, x.name]),
       b.id,
     ) +
@@ -836,6 +830,7 @@ document.addEventListener("change", (e) =>
     const el = e.target;
     if (el.name === "brandPick") {
       selected = el.value;
+      queueView = "active";
       newBrand = false;
       b = state.brands.find((x) => x.id === selected);
       draw();
@@ -852,6 +847,12 @@ document.addEventListener("click", (e) =>
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const { act: a, key: k } = el.dataset;
+    if (a === "filter") {
+      queueView = k;
+      draw();
+      document.querySelector('.filters [aria-pressed="true"]').focus({preventScroll:true});
+      return;
+    }
     if (a === "copy-chat") {
       const items = jobs().filter(
         (j) => j.status === "chat_wait" && (k === "all" || j.id === k),
@@ -1050,3 +1051,4 @@ setInterval(() => {
   )
     guard(load);
 }, 30000);
+
