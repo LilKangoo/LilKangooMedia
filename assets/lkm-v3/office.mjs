@@ -1,3 +1,4 @@
+import { room } from "./office-scene.mjs";
 import { roles, channels, modes, clock, week, stats } from "./office-model.mjs";
 const $ = (q) => document.querySelector(q),
   root = $("#office"),
@@ -150,60 +151,10 @@ function office(a) {
       "W kolejce": all.filter((j) => j.status === "queued").length,
       Opublikowano: a.published,
       "AI / dziś ≈": euro(a.day),
-      "AI / miesiąc ≈": euro(a.month),
-      "Reklamy / miesiąc": euro(a.spend),
+      "AI / miesiąc ≈": euro(a.month) + " / " + b.monthly + " €",
+      "Limit reklam": b.ads + " €",
     }) +
-    '<div class="floor"><svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M30 12 H37 L50 50 L63 12 H70 M30 37 H38 L50 50 L62 37 H70 M30 63 H38 L50 50 L62 63 H70 M30 88 H37 L50 50 L63 88 H70"/></svg>' +
-    Object.entries(roles)
-      .map(([key, [name, desc]], i) => {
-        const own = all.filter((j) => j.agent === key),
-          active = own.find((j) => busy.includes(j)),
-          last = active || own[0];
-        return (
-          '<button class="agent ' +
-          (active ? "busy" : "") +
-          '" style="--t:' +
-          [
-            "#78cffa",
-            "#f3ab7c",
-            "#b9a2ff",
-            "#f194b8",
-            "#f4c769",
-            "#86d8bc",
-            "#96afff",
-            "#6ae4df",
-          ][i] +
-          '" data-act="agent" data-key="' +
-          key +
-          '"><small>0' +
-          (i + 1) +
-          " / " +
-          (last ? status[last.status] : "Gotowy") +
-          "</small><b>" +
-          name +
-          "</b><span>" +
-          desc +
-          "</span><span>" +
-          own.length +
-          " zadań · ≈ " +
-          euro(own.reduce((n, j) => n + cost(j), 0)) +
-          "</span></button>"
-        );
-      })
-      .join("") +
-    '<div class="hub"><div class="orb ' +
-    (busy.length ? "busy" : "") +
-    '">✦</div><h3>Koordynator</h3><small>' +
-    (state.paused
-      ? "STOP"
-      : busy.length
-        ? busy.length + " w toku"
-        : "Oczekuje") +
-    "</small><p>" +
-    esc(b.mode) +
-    "</p>" +
-    btn("agent", "+ Zadanie", "content", "primary") +
-    "</div></div>" +
+    room(roles, all, status, esc, state.paused, b.name) +
     busy.map(card).join("") +
     "<section><h2>Wymagają uwagi</h2>" +
     (all
@@ -301,6 +252,14 @@ function agent(key) {
         : "") +
       "<p>" +
       roles[key][1] +
+      " • " +
+      jobs().filter((j) => j.agent === key).length +
+      " zadań • ≈ " +
+      euro(
+        jobs()
+          .filter((j) => j.agent === key)
+          .reduce((a, j) => a + cost(j), 0),
+      ) +
       ' • Brief pozostaje wewnętrzny. Projektanci AI przygotowują tekstowe wytyczne.</p><form id="new"><input type="hidden" name="agent" value="' +
       key +
       '">' +
@@ -462,6 +421,11 @@ function integrations() {
     "<section><h2>Konfiguracja serwerowa</h2><p>Wykrycie zmiennych nie potwierdza uprawnień. Sekrety ustaw w Netlify Functions. Prefiks marki: " +
     c.prefix +
     "</p>" +
+    "<p>Model • " +
+    esc(settings.model || "—") +
+    " · " +
+    esc(settings.provider || "brak dostawcy") +
+    " · łączny limit 5 € miesięcznie. Wycena szacunkowa zawiera zapas na przeliczenie waluty i kredytów.</p>" +
     Object.entries({ AI: settings.ai, WhatsApp: settings.wa, ...c })
       .filter(([k]) => k !== "prefix")
       .map(
@@ -545,6 +509,7 @@ function draw() {
       .map((t) => btn("tab", t, t, t === tab ? "on" : ""))
       .join("") +
     '</nav><p class="warn">' +
+    (!settings.publish ? "Tylko szkice • publikowanie zablokowane. " : "") +
     (!settings.worker ? "Harmonogram wyłączony. " : "") +
     (!settings.ai ? "Brak konfiguracji AI. " : "") +
     (a.day >= b.daily || a.month >= b.monthly
@@ -883,7 +848,9 @@ document.addEventListener("click", (e) =>
       a === "pause" ||
       (a === "resume" &&
         confirm(
-          "Wznowić generowanie i zatwierdzone publikacje wszystkich marek?",
+          settings.publish
+            ? "Wznowić generowanie i zatwierdzone publikacje wszystkich marek?"
+            : "Wznowić przygotowanie szkiców? Publikacja pozostanie wyłączona.",
         ))
     )
       await save({ op: "pause", value: a === "pause" });

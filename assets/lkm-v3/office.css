@@ -117,8 +117,7 @@ article {
   margin: 12px 0;
 }
 .grid,
-.stats,
-.floor {
+.stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 12px;
@@ -139,98 +138,6 @@ article {
   color: white;
   font-size: 22px;
   font-variant-numeric: tabular-nums;
-}
-.floor {
-  position: relative;
-  grid-template-columns: 1fr 0.85fr 1fr;
-  gap: 14px 6%;
-  background:
-    radial-gradient(ellipse at center, #1c3e4859, transparent 58%),
-    radial-gradient(#253148 1px, transparent 1px) 0 0/19px 19px;
-  padding: 12px 0;
-}
-.agent {
-  position: relative;
-  text-align: left;
-  border-left: 3px solid var(--t);
-  display: grid;
-  gap: 4px;
-  padding: 14px;
-}
-.agent small {
-  color: var(--t);
-}
-.agent b {
-  font-size: 16px;
-}
-.agent span {
-  color: #b4c3db;
-  font-size: 12px;
-}
-.agent:nth-of-type(odd) {
-  grid-column: 1;
-}
-.agent:nth-of-type(even) {
-  grid-column: 3;
-}
-.agent:after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 100%;
-  width: 21%;
-  height: 1px;
-  background: linear-gradient(90deg, var(--t), #34516a);
-}
-.agent:nth-of-type(even):after {
-  left: auto;
-  right: 100%;
-  transform: rotate(180deg);
-}
-.agent {
-  overflow: visible;
-}
-.hub {
-  grid-area: 1/2/5/3;
-  align-self: center;
-  text-align: center;
-  padding: 20px 4px;
-  position: relative;
-}
-.hub:before {
-  content: "";
-  position: absolute;
-  inset: -55% 49.8%;
-  background: #34516a;
-  z-index: 0;
-}
-.hub > * {
-  position: relative;
-  background: #0e1b29;
-}
-.orb {
-  display: grid;
-  place-items: center;
-  margin: auto auto 15px;
-  width: 108px;
-  aspect-ratio: 1;
-  border-radius: 100%;
-  font-size: 38px;
-  color: var(--mint);
-  border: 1px solid #5ecfb3;
-  box-shadow:
-    0 0 0 8px #18353c,
-    0 0 0 10px #386771,
-    0 0 48px #48fad446;
-  background: radial-gradient(#245662, #0c1726 69%);
-}
-.busy {
-  animation: pulse 1.5s ease-in-out infinite alternate;
-}
-@keyframes pulse {
-  to {
-    box-shadow: 0 0 24px #61ead56b;
-  }
 }
 label {
   display: block;
@@ -299,29 +206,6 @@ summary {
   padding: 10px 0;
 }
 @media (max-width: 720px) {
-  .floor {
-    grid-template-columns: 1fr 1fr;
-    gap: 9px;
-  }
-  .agent:nth-of-type(n) {
-    grid-column: auto;
-    padding: 10px;
-  }
-  .agent b {
-    font-size: 14px;
-  }
-  .hub {
-    grid-area: 1/1/2/3;
-    padding: 10px;
-  }
-  .hub:before,
-  .agent:after {
-    display: none;
-  }
-  .orb {
-    width: 62px;
-    font-size: 24px;
-  }
   .row button {
     flex: auto;
   }
@@ -339,10 +223,35 @@ summary {
     padding: 13px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .busy {
-    animation: none;
-  }
+.stats b {
+  font-size: clamp(15px, 1.4vw, 20px);
+}
+.deck {
+  position: relative;
+  display: grid;
+  isolation: isolate;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 3%;
+  padding: 20px 4% 28px;
+  border: 1px solid #29334e;
+  border-radius: 22px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 46%, #10354780, transparent 58%),
+    linear-gradient(168deg, #15162c, #080b17 52%, #111329);
+  perspective: 1500px;
+  container-type: inline-size;
+}
+.deck:before {
+  content: "";
+  position: absolute;
+  inset: -30%;
+  background:
+    linear-gradient(90deg, #55639235 1px, transparent 1px),
+    linear-gradient(#55639235 1px, transparent 1px);
+  background-size: 50px 50px;
+  transform: rotateX(42deg);
+  z-index: -1;
 }
 .wires {
   position: absolute;
@@ -350,23 +259,143 @@ summary {
   width: 100%;
   height: 100%;
   fill: none;
-  stroke: #4d8e96;
-  stroke-width: 0.2;
-  opacity: 0.8;
+  stroke: #6783ae;
+  stroke-width: 1.6;
+  filter: drop-shadow(0 0 3px #79f6fc);
+  opacity: 0.55;
   pointer-events: none;
+  z-index: -1;
 }
-.agent:after,
-.hub:before {
-  display: none;
+.deck button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  border: 1px solid transparent;
+  padding: 0 2px 6px;
+  border-radius: 14px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  transition:
+    transform 0.25s,
+    background 0.25s,
+    border-color 0.25s;
 }
-.hub {
-  z-index: 1;
+.deck button:hover,
+.deck button:focus-visible {
+  background: #12192dec;
+  border-color: var(--t);
+  transform: translateY(-3px) scale(1.055);
+  z-index: 5;
 }
-.agent {
-  z-index: 2;
+.deck .station {
+  position: absolute;
+  top: 3%;
+  left: 5%;
+  font:
+    600 11px ui-monospace,
+    monospace;
+  color: var(--t);
+  border: 1px solid color-mix(in srgb, var(--t), transparent 60%);
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: #0e1020;
 }
-@media (max-width: 720px) {
+.deck .desk,
+.brain {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  overflow: visible;
+  filter: drop-shadow(0 5px 14px color-mix(in srgb, var(--t), transparent 78%));
+}
+.deck .rail {
+  filter: drop-shadow(0 0 3px var(--t));
+}
+.deck b {
+  display: block;
+  max-width: 100%;
+  font-size: clamp(13px, 1.6cqw, 19px);
+  line-height: 1.3;
+  letter-spacing: -0.3px;
+  background: #111429;
+  color: #f5f6ff;
+  padding: 3px 11px;
+  border: 1px solid color-mix(in srgb, var(--t), transparent 40%);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px #0006;
+  overflow-wrap: anywhere;
+}
+.signal {
+  font-size: clamp(11px, 1.28cqw, 14px);
+  color: var(--t);
+  margin-top: 5px;
+  text-shadow: 0 1px 5px #000;
+  background: #0d1021e8;
+  border-radius: 10px;
+  padding: 0 7px;
+}
+.control {
+  --t: #79fff0;
+}
+.working .head {
+  animation: work 1.5s ease-in-out infinite alternate;
+}
+.working .rail {
+  animation: signal 1s linear infinite alternate;
+}
+.orbit {
+  transform-origin: 150px 61px;
+  animation: rotate 10s linear infinite;
+}
+@keyframes rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes work {
+  to {
+    transform: translateY(3px) rotate(2deg);
+  }
+}
+@keyframes signal {
+  to {
+    opacity: 0.55;
+  }
+}
+@media (max-width: 680px) {
+  .deck {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 0;
+    padding: 12px 3px;
+  }
+  .deck .station {
+    font-size: 9px;
+    left: 2px;
+    padding: 1px 2px;
+  }
+  .deck b {
+    padding: 3px 4px;
+    font-size: 12px;
+  }
+  .control {
+    grid-area: 1/1/2/3;
+  }
+  .brain {
+    width: 140px;
+  }
   .wires {
     display: none;
+  }
+  .deck .signal {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck * {
+    animation: none !important;
+    transition: none !important;
   }
 }

@@ -17,6 +17,7 @@ Object.assign(process.env, {
   SUPABASE_SERVICE_ROLE_KEY: "mock",
   OPENAI_API_KEY: "fake",
   MO_MODEL: "mock",
+  MO_PUBLISH: "on",
   MO_INPUT_EUR_M: "1",
   MO_OUTPUT_EUR_M: "4",
   META_VERSION: "vXX",
@@ -398,4 +399,58 @@ test("portfolio plan only for LKM admin, no calls to providers or send", async (
   assert.equal((await post("lkm")).status, 200);
   assert.equal((await post("lkm", 1)).status, 200);
   assert.equal(get().jobs.length, 1);
+});
+test("server-side draft lock prevents approved jobs from leaving even when credentials exist", async () => {
+  process.env.MO_PUBLISH = "off";
+  try {
+    const { s, b } = setup(),
+      j = make(s, b, { agent: "content", channel: "Facebook", body: b.ending });
+    Object.assign(j, {
+      status: "approved",
+      approvedRev: 1,
+      at: new Date().toISOString(),
+    });
+    assert.equal(claim(s), false);
+    await assert.rejects(publish(b, j));
+  } finally {
+    process.env.MO_PUBLISH = "on";
+  }
+});
+test("combined spend ceiling includes reservations across brands", () => {
+  const { s, b } = setup();
+  const other = make(s, s.brands[0], {
+    agent: "content",
+    channel: "Facebook",
+    brief: "Other",
+  });
+  other.charges.push({ cost: 4.999, reserved: true, day: "2027-01-03" });
+  const j = make(s, b, { agent: "content", channel: "Facebook", brief: "x" });
+  assert.equal(reserve(s, b, j, "2027-01-04"), null);
+  assert.ok(reserve(s, b, j, "2027-02-01"));
+});
+test("injected OpenAI-compatible endpoint generates exactly one private draft and records usage", async () => {
+  process.env.OPENAI_BASE_URL = "https://gateway.example/v1";
+  try {
+    const { s, b } = setup();
+    make(s, b, { agent: "manager", channel: "Brief", brief: "organic plan" });
+    let calls = 0;
+    const get = fake(s, (url, o) => {
+      calls++;
+      assert.equal(url, "https://gateway.example/v1/chat/completions");
+      return json({
+        id: "test-id",
+        choices: [
+          { finish_reason: "stop", message: { content: "private draft" } },
+        ],
+        usage: { prompt_tokens: 400, completion_tokens: 220 },
+      });
+    });
+    await tick();
+    await tick();
+    assert.equal(calls, 1);
+    assert.equal(get().jobs[0].status, "review");
+    assert.equal(get().jobs[0].charges[0].input, 400);
+  } finally {
+    delete process.env.OPENAI_BASE_URL;
+  }
 });
