@@ -171,7 +171,7 @@ test("429 retry waits and does not create second draft", async () => {
   let n = 0;
   const get = fake(s, () =>
     ++n === 1
-      ? json({}, 429)
+      ? json({ error: { code: "rate_limit_exceeded" } }, 429)
       : json({
           status: "completed",
           output: [{ content: [{ type: "output_text", text: "Good" }] }],
@@ -454,3 +454,37 @@ test("injected OpenAI-compatible endpoint generates exactly one private draft an
     delete process.env.OPENAI_BASE_URL;
   }
 });
+for (const code of [
+  "insufficient_quota",
+  "credit_balance_exhausted",
+  "project_spend_limit_exceeded",
+  "api_key_spend_limit_exceeded",
+  "unknown_provider_value",
+]) {
+  test(
+    "429 " + code + " stops, releases reservation and keeps errors private",
+    async () => {
+      const { s, b } = setup();
+      make(s, b, { agent: "content", channel: "Brief", brief: "private" });
+      let calls = 0;
+      const get = fake(s, () => {
+        calls++;
+        return json({ error: { code, message: "sensitive-value" } }, 429);
+      });
+      await tick();
+      const j = get().jobs[0];
+      assert.equal(j.status, "failed");
+      assert.equal(
+        j.error,
+        "API HTTP 429 • " +
+          (code === "unknown_provider_value" ? "unknown_limit" : code),
+      );
+      assert.equal(j.charges[0].cost, 0);
+      assert.equal(j.charges[0].reserved, false);
+      assert.equal(j.retry, undefined);
+      assert(!JSON.stringify(get()).includes("sensitive-value"));
+      await tick();
+      assert.equal(calls, 1);
+    },
+  );
+}
