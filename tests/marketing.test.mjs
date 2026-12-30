@@ -347,3 +347,55 @@ test("idle clock only wakes for due work and STOP clears wake time", async () =>
   s.paused = true;
   assert.equal(wake(s), null);
 });
+test("commissioning can only create a private LKM brief once, even with concurrent schedules", async () => {
+  const { commissioning } = await import("../lib/marketing/server.mjs");
+  const s = initial();
+  s.requestedBrief = "lkm-portfolio";
+  const get = fake(s, (url, o) => {
+    assert(url.includes("portfolio_galleries?"));
+    assert.equal(o.method, "GET");
+    return json([
+      { slug: "products", visibility: "public", show_in_portfolio: true },
+      { slug: "portraits", visibility: "private", show_in_portfolio: true },
+      {
+        slug: "video-portfolio",
+        visibility: "public",
+        show_in_portfolio: false,
+      },
+    ]);
+  });
+  const results = await Promise.all([commissioning(), commissioning()]);
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal(await commissioning(), false);
+  const a = get();
+  assert(a.paused);
+  assert.equal(a.jobs.length, 1);
+  const j = a.jobs[0];
+  assert.equal(j.brand, "lkm");
+  assert.equal(j.status, "review");
+  assert.equal(j.channel, "Brief");
+  assert.deepEqual(j.sources, ["products"]);
+  assert.equal(j.at, "");
+  assert.equal(j.charges.length, 0);
+});
+test("portfolio plan only for LKM admin, no calls to providers or send", async () => {
+  const s = initial();
+  const get = fake(s, (url) => {
+    assert(url.includes("portfolio_galleries?"));
+    return json([
+      { slug: "products", visibility: "public", show_in_portfolio: true },
+    ]);
+  });
+  const post = (brand, v = 0) =>
+    api(
+      new Request("https://test", {
+        method: "POST",
+        headers: { authorization: "Bearer admin" },
+        body: JSON.stringify({ brand, v, op: "portfolio-plan" }),
+      }),
+    );
+  assert.equal((await post("cypruseye")).status, 400);
+  assert.equal((await post("lkm")).status, 200);
+  assert.equal((await post("lkm", 1)).status, 200);
+  assert.equal(get().jobs.length, 1);
+});

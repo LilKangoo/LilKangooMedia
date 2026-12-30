@@ -9,7 +9,7 @@ let state,
   settings,
   tab = "Biuro",
   timer,
-  selected = "",
+  selected = "lkm",
   newBrand = false;
 const esc = (x) =>
   String(x ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -294,7 +294,12 @@ function agent(key) {
   popup(
     "<h2>" +
       roles[key][0] +
-      "</h2><p>" +
+      "</h2>" +
+      (key === "manager" && b.id === "lkm"
+        ? btn("portfolio-plan", "Plan z portfolio • 0 €", "", "primary") +
+          "<p>Reguły i gotowe teksty. Jeden wewnętrzny plan dziennie, bez publikacji.</p>"
+        : "") +
+      "<p>" +
       roles[key][1] +
       ' • Brief pozostaje wewnętrzny. Projektanci AI przygotowują tekstowe wytyczne.</p><form id="new"><input type="hidden" name="agent" value="' +
       key +
@@ -543,7 +548,7 @@ function draw() {
     (!settings.worker ? "Harmonogram wyłączony. " : "") +
     (!settings.ai ? "Brak konfiguracji AI. " : "") +
     (a.day >= b.daily || a.month >= b.monthly
-      ? "Limit AI • tylko własne szkice. "
+      ? "Limit AI • modele płatne wyłączone. "
       : a.day >= b.daily * 0.8 || a.month >= b.monthly * 0.8
         ? "Wykorzystano ≥80% budżetu AI. "
         : "") +
@@ -820,6 +825,11 @@ document.addEventListener("click", (e) =>
       newBrand = a === "add";
       tab = newBrand ? "Marka" : k;
       draw();
+    }
+    if (a === "portfolio-plan") {
+      await save({ op: a });
+      const j = jobs().find((x) => x.engine === "portfolio-v1");
+      if (j) editor(j);
     }
     if (a === "agent") agent(k);
     if (a === "job") editor(jobs().find((j) => j.id === k));

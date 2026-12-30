@@ -32,3 +32,9 @@ Testy lokalne bez kluczy i publikacji
     npm run build
 
 Build npm jest informacyjny. Pełny proces produkcyjny uruchamia skrypty Python z netlify.toml. Testy API wykorzystują atrapę HTTP. Przed pierwszą publikacją sprawdź autoryzację, prawa do materiałów i odbiorcę, a następnie użyj kontrolowanego konta testowego.
+
+## Marketing Manager bez kosztów modelu
+
+Wybierz LilKangooMedia → Marketing Manager → Plan z portfolio. Funkcja korzysta z publicznych kategorii galerii oraz redakcyjnych propozycji po angielsku. Tworzy maksymalnie jeden wewnętrzny brief dziennie. Działa na wyraźne polecenie również przy STOP. Nie analizuje obrazu, nie włącza harmonogramu i nie publikuje. Nawet zatwierdzony Brief jest materiałem wewnętrznym.
+
+Zegar Netlify kontroluje next_due. Przy wyłączonym MO_WORKER może wykonać tylko jednorazową kontrolę zamówioną w bazie przez administratora serwera przy STOP. W tym celu zapisuje w prywatnym stanie wynik połączenia, dostępność konfiguracji i plan portfolio. Nie zapisuje sekretów. Zadania modeli i publikacje nadal wymagają osobnego włączenia MO_WORKER oraz wznowienia w panelu.
