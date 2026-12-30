@@ -182,6 +182,7 @@ async function save(p) {
   modal.close();
   newBrand = false;
   if (p.op === "new" || p.op === "delegate") {
+    focusJob="";
     tab = "Biuro";
     lane = "active";
     roleFilter = search = "";
@@ -296,7 +297,7 @@ function queue() {
         j.body,
         j.channel,
         j.id,
-        (roles[j.agent] || flowRoles[j.agent])?.[0],
+        j.flow?.phase==="owner" ? writerName(j.flow) : roleName(j),
       ]
         .join(" ")
         .toLocaleLowerCase()
@@ -425,6 +426,67 @@ function filterTeam() {
 document.addEventListener("input", (e) => {
   if (e.target.id === "findAgent") filterTeam();
 });
+const gates=["research","verify","write","audit"];
+const personal=()=>Object.keys(b.team||{}).filter(k=>k.startsWith("bot-"));
+const botBase=k=>b.team?.[k]?.base || k;
+const botName=k=>b.team?.[k]?.name || roles[k]?.[0] || flowRoles[k]?.[0] || k;
+const botPrompt=k=>b.team?.[k]?.prompt || specialties[k] || "";
+const writerName=f=>f.writer?.name || roles[f.author][0];
+const handoff=(f)=> f.phase==="write" && f.consultants?.[f.notes?.length || 0];
+function botLibrary(){
+  popup('<small>'+esc(b.name)+'</small><div class="row"><h2>Boty i przepływ</h2>'+btn("editBot","+ Nowy bot","", "primary")+'</div><p>Wybierz autora, ustaw jego instrukcje i kolejność konsultacji. Każdy krok przekazuje wynik następnemu. Zmiany dotyczą nowych zleceń tej marki.</p>'+
+    [...personal(),...keys,...gates].map(k=>'<div class="botLine"><div><b>'+esc(botName(k))+'</b><small>'+esc(gates.includes(k)?flowRoles[k][1]:[...(b.team?.[k]?.route||[]).map(botName),botName(k),"Audyt"].join(" → "))+'</small></div>'+btn("editBot","Edytuj",k)+(k.startsWith("bot-")?btn("botJob","Zleć",k):"")+'</div>').join(""));
+}
+function editBot(k){
+  const fixed=keys.includes(k)||gates.includes(k), gate=gates.includes(k);
+  const route=[...(b.team?.[k]?.route||[])];
+  popup(btn("botLibrary","← Wszystkie boty")+'<h2>'+esc(k?botName(k):"Nowy bot")+'</h2><form id="bot">'+
+    (fixed?"":input("name","Nazwa bota",k?botName(k):"")+select("base","Specjalizacja i dostępne kanały",keys.map(key=>[key,roles[key][0]]),botBase(k)||"content"))+
+    (gate?'<p>'+esc(flowRoles[k][1])+'. Kryteria kontroli i wymagany format pozostają obowiązkowe.</p>':"")+
+    area("prompt",gate?"Dodatkowe instrukcje etapu":"Prompt • zadanie, styl i oczekiwany wynik",botPrompt(k))+
+    '<small id="limit"></small><p>Instrukcje dotyczą wyłącznie treści. Nie wpisuj haseł ani danych klientów. Braki oznaczamy [SPRAWDŹ].</p>'+
+    (gate?"":'<h3>Kto przekazuje komu?</h3><div id="botPath"></div><div class="row">'+select("advisor","Konsultant",[...keys,...personal()].filter(x=>x!==k).map(x=>[x,botName(x)]))+'<button type="button" id="addHop">+ Dodaj krok</button></div><p>Najkrótsza ścieżka nie ma konsultacji. Każda dodana rola dostaje osobny etap. Używa swoich instrukcji bez uruchamiania własnej ścieżki.</p>')+
+    submit("Zapisz dla "+b.name)+'</form>');
+  const form=$("#bot"), field=form.elements.prompt;
+  form.dataset.key=k;
+  form.route=route;
+  field.maxLength=1400;
+  field.required=!fixed;
+  field.oninput=()=>$("#limit").textContent=field.value.length+" / 1400";
+  field.oninput();
+  if(gate)return;
+  if(!fixed){form.elements.name.maxLength=50;form.elements.name.required=true;}
+  const path=$("#botPath"), pick=form.elements.advisor;
+  function paint(){
+    const node=(name,meta="")=>'<div class="botNode"><b>'+esc(name)+'</b>'+meta+'</div>';
+    const arrow='<span aria-hidden="true">↓</span>';
+    path.innerHTML=[node("Research → Weryfikator"),
+      ...route.map((id,i)=>node(botName(id),'<div>'+[["↑",-1,"W górę"],["↓",1,"W dół"],["×",0,"Usuń"]].map(([label,n,title])=>'<button type="button" data-pos="'+i+'" data-move="'+n+'" aria-label="'+title+' • '+esc(botName(id))+'" '+(i+n<0||i+n>=route.length?"disabled":"")+'>'+label+'</button>').join("")+'</div>')),
+      node(fixed?botName(k):form.elements.name.value||"Nowy bot","<small>Autor</small>"),node("Audytor → Twoja decyzja")].join(arrow);
+    for(const o of pick.options)o.disabled=route.includes(o.value);
+    if(pick.selectedOptions[0]?.disabled) pick.value=[...pick.options].find(o=>!o.disabled)?.value || "";
+    $("#addHop").disabled=route.length>=5 || !pick.value;
+  }
+  path.onclick=e=>{
+    const t=e.target.closest("[data-move]");if(!t)return;
+    const i=+t.dataset.pos,n=+t.dataset.move;
+    if(n) [route[i],route[i+n]]=[route[i+n],route[i]];
+    else route.splice(i,1);
+    paint();
+  };
+  $("#addHop").onclick=()=>{if(pick.value && !route.includes(pick.value) && route.length<5)route.push(pick.value);paint()};
+  if(!fixed)form.elements.name.oninput=paint;
+  paint();
+}
+function botJob(k){
+  if(!personal().includes(k))return;
+  agent(botBase(k));
+  const form=$("#new");
+  modal.querySelector("h2").textContent=botName(k);
+  form.dataset.bot=k;
+  form.querySelector("details")?.remove();
+}
+
 function team() {
   const all = jobs(),
     groups = {
@@ -437,10 +499,12 @@ function team() {
     '<div class="pageHead"><div><h1>Agenci</h1><p>Zespół marki ' +
     esc(b.name) +
     ' i zadania do sprawdzenia.</p></div><div class="row">' +
+    btn("botLibrary","Boty i przepływ") + btn("editBot","+ Nowy bot") +
     btn("tab", "Połącz konta", "Integracje") +
     btn("manager", "Zleć menedżerowi", "", "primary") +
     "</div></div>" +
     monitor() + progressPanel() +
+    (personal().length?'<h3>Własne boty</h3><div class="roster">'+personal().map(k=>'<article>'+avatar(keys.indexOf(botBase(k)))+'<div><b>'+esc(botName(k))+'</b><p>'+esc(roles[botBase(k)][0])+'</p>'+btn("editBot","Edytuj",k)+btn("botJob","Zleć",k)+'</div></article>').join("")+'</div>':"")+
     '<div class="subnav">' +
     btn("tab", "Zespół", "Zespół", "on") +
     btn("tab", "Mapa", "Wiedza") +
@@ -475,6 +539,7 @@ function team() {
                 "</b><p>" +
                 esc(roles[key][1]) +
                 "</p>" +
+                btn("editBot","Prompt i przepływ",key)+
                 btn("role", "Otwarte · " + list.length, key) +
                 btn("agent", "Zleć", key, "assign") +
                 "</div></article>"
@@ -549,7 +614,7 @@ function card(j, compact = false) {
       [
         status[j.status] || j.status,
         j.channel,
-        (roles[j.agent] || flowRoles[j.agent])?.[0],
+        j.flow?.phase==="owner" ? writerName(j.flow) : roleName(j),
         j.at ? clock(j.at).replace("T", " ") : "Bez daty",
       ].join(" · "),
     ) +
@@ -615,7 +680,7 @@ function editor(j) {
       esc(
         b.name +
           " / " +
-          roles[j.agent][0] +
+          (j.flow ? writerName(j.flow) : roles[j.agent][0]) +
           " / " +
           (internal ? "Wewnętrzne" : j.channel),
       ) +
@@ -758,11 +823,11 @@ function ask(message, question = false) {
   );
 }
 function managerView(brief = "") {
-  const opts = Object.keys(specialties).flatMap((k) =>
+  const opts = [...keys,...personal()].flatMap((k) =>
     [
       "Brief",
       ...b.channels.filter((c) =>
-        c === "Blog" ? k === "seo" : k === "content",
+        c === "Blog" ? botBase(k) === "seo" : botBase(k) === "content",
       ),
     ].map((c) => k + ":" + c),
   );
@@ -815,13 +880,13 @@ function managerView(brief = "") {
         '" ' +
         (picks.includes(k) ? "checked" : "") +
         ">" +
-        avatar(keys.indexOf(key)) +
+        avatar(keys.indexOf(botBase(key))) +
         "<span><b>" +
-        esc(roles[key][0]) +
+        esc(botName(key)) +
         " · " +
         esc(c === "Brief" ? "Wewnętrzne" : c) +
         "</b><small>" +
-        esc(specialties[key]) +
+        esc(botPrompt(key)) +
         "</small></span></label>"
       );
     };
@@ -858,7 +923,7 @@ function trail(j) {
           esc(
             clock(x.at).replace("T", " ") +
               " · " +
-              flowRoles[x.phase][0] +
+              (x.bot || flowRoles[x.phase][0]) +
               (x.score == null
                 ? ""
                 : " · " +
@@ -883,8 +948,8 @@ function trail(j) {
 const busy = j => ["running","sending"].includes(j.status) &&
   Number.isFinite(j.start) && Date.now()-j.start < 120000;
 const ownerReview = j => j.status==="review" && (!j.flow || j.flow.phase==="owner");
-const roleName = j => (j.flow?.phase==="write" ? roles[j.flow.author] :
-  flowRoles[j.flow?.phase] || roles[j.agent])?.[0] || j.agent;
+const roleName = j => j.flow?.phase==="write" ? handoff(j.flow)?.name || writerName(j.flow) :
+  (flowRoles[j.flow?.phase] || roles[j.agent])?.[0] || j.agent;
 function monitor(){
   const rank = j => busy(j) ? 0 : stages.issue[1].includes(j.status) ? 1 :
     ownerReview(j) ? 2 : j.status==="approved" ? 4 : 3;
@@ -943,7 +1008,7 @@ function playback(j){
     if(!box.isConnected || !modal.open) return;
     const x=steps[i];
     if(i===steps.length-1) playing=false;
-    box.innerHTML='<small>ODTWARZANIE HISTORII · '+(i+1)+' / '+steps.length+' · '+esc(clock(x.at).replace("T"," "))+'</small><div class="reel">'+steps.map((s,k)=>'<span class="'+(k===i?"lit":"")+'">'+esc(flowRoles[s.phase]?.[0])+'</span>').join("")+'</div><h3>'+esc(flowRoles[x.phase]?.[0])+' · '+(x.score==null?"Zakończono":esc(x.score)+"% · "+(x.pass?"Zaliczone":"Do poprawy"))+'</h3><p>'+esc(x.note || flowRoles[x.phase]?.[1])+'</p><p>'+esc(x.reasons?.filter(r=>r.includes("×")).join(" • "))+'</p>';
+    box.innerHTML='<small>ODTWARZANIE HISTORII · '+(i+1)+' / '+steps.length+' · '+esc(clock(x.at).replace("T"," "))+'</small><div class="reel">'+steps.map((s,k)=>'<span class="'+(k===i?"lit":"")+'">'+esc(s.bot || flowRoles[s.phase]?.[0])+'</span>').join("")+'</div><h3>'+esc(x.bot || flowRoles[x.phase]?.[0])+' · '+(x.score==null?"Zakończono":esc(x.score)+"% · "+(x.pass?"Zaliczone":"Do poprawy"))+'</h3><p>'+esc(x.note || flowRoles[x.phase]?.[1])+'</p><p>'+esc(x.reasons?.filter(r=>r.includes("×")).join(" • "))+'</p>';
     $("#prevStep").disabled=i===0;
     $("#nextStep").disabled=i===steps.length-1;
     $("#playStep").textContent=playing?"Pauza":i===steps.length-1?"Od początku":"Odtwórz";
@@ -976,7 +1041,7 @@ function progressPanel() {
           ? ["Menedżer", "Podział pracy"]
           : k === "write" && j
             ? [
-                roles[f.author][0],
+                handoff(f)?.name || writerName(f),
                 f.target === "Brief" ? "Materiał wewnętrzny" : f.target,
               ]
             : flowRoles[k];
@@ -1012,7 +1077,7 @@ function progressPanel() {
               ? "Wynik czeka na przekazanie"
               : "W kolejce ChatGPT") +
           " · " +
-          flowRoles[f.phase][0];
+          roleName(j);
   return (
     '<section class="progressGroup"><div class="row"><h3>Przebieg pracy</h3>' +
     (j
@@ -1026,7 +1091,7 @@ function progressPanel() {
               (j.id === x.id ? "selected" : "") +
               ">" +
               esc(
-                roles[x.flow.author][0] +
+                writerName(x.flow) +
                   " · " +
                   x.flow.target +
                   " · " +
@@ -1041,6 +1106,7 @@ function progressPanel() {
     '</div><div class="pathway">' +
     line +
     "</div>" +
+    (f?.consultants?.length ? '<div class="reel">'+[...f.consultants,f.writer].map((x,i)=>'<span class="'+(pos===3 && i===f.notes.length?"lit":"")+'">'+esc(x.name)+'</span>').join(" → ")+'</div>' : "")+
     (back
       ? '<p class="returnPath ' +
         (live ? "pulse" : "") +
@@ -1064,7 +1130,7 @@ function progressPanel() {
 function flowView(j) {
   popup(
     "<small>" +
-      esc(b.name + " / " + flowRoles[j.flow.phase][0]) +
+      esc(b.name + " / " + roleName(j)) +
       "</small><h2>" +
       esc(j.goal) +
       "</h2><p>" +
@@ -1077,6 +1143,7 @@ function flowView(j) {
               : "Oczekuje na ChatGPT"),
       ) +
       "</p>" +
+      (j.flow.writer?'<details><summary>Instrukcje tego zadania</summary><pre>'+esc(j.brief)+'</pre></details>':"")+
       trail(j) +
       (j.flow.text
         ? "<details><summary>Tekst przed akceptacją</summary><pre>" +
@@ -1113,6 +1180,7 @@ async function attachReport(key,form=$("#new")) {
   const valid = results.flatMap((r, i) => {
     if (r.status !== "fulfilled") return [];
     const { at, values, series, unit, partial } = r.value;
+    if (!Object.values(values || {}).some(Number.isFinite) && !series?.length) return [];
     return [
       {
         source: feeds[list[i].channel][0],
@@ -2310,6 +2378,9 @@ document.addEventListener("click", (e) =>
       }
       return;
     }
+    if (a === "editBot") return editBot(k);
+    if (a === "botLibrary") return botLibrary();
+    if (a === "botJob") return botJob(k);
     if (a === "syncNow") return load();
     if (a === "playback") return playback(jobs().find(j=>j.id===k));
     if (a === "track") {
@@ -2565,6 +2636,8 @@ document.addEventListener("submit", (e) => {
   const submitter = e.submitter;
   if (submitter) submitter.disabled = true;
   guard(async () => {
+    if (op==="bot") return save({op,key:form.dataset.key,name:p.name,base:p.base,prompt:p.prompt,route:form.route||[]});
+    if (op==="new" && form.dataset.bot) p.bot=form.dataset.bot;
     if (op === "setup") {
       if (location.origin !== "https://lilkangoomedia.com")
         throw Error("Otwórz panel na lilkangoomedia.com");
