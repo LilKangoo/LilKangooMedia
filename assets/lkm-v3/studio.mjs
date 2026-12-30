@@ -11,6 +11,7 @@ const PAGE=36;
 // in an authenticated, same-origin workspace embedded inside this Command Center.
 // Never interpolate URL input into iframe sources; only this constant allowlist is used.
 const TOOL_PANELS=Object.freeze({
+ marketing:{title:'AI Marketing Office',desc:'Brand workspace, creative production and publication approvals.',url:'/admin-marketing.html'},
  services:{title:'Services & Pricing',desc:'Manage services, pricing models, packages and service descriptions.',url:'/admin-legacy.html?embedded=1#services'},
  inquiries:{title:'Enquiries & Bookings',desc:'Review incoming requests and booking enquiries.',url:'/admin-legacy.html?embedded=1#leads'},
  crm:{title:'Sales CRM',desc:'Manage your contacts, pipeline and follow-ups.',url:'/admin-crm.html'},
@@ -58,7 +59,7 @@ function shell(){app.innerHTML=`<div class="studio-shell">
   <div class="studio-nav-group">Overview & Content</div><nav class="studio-nav" aria-label="Command Center">
   ${navButton('dashboard','⌂','Overview')}${navButton('media','▧','Master Media Library')}${navButton('projects','▱','Projects & Stories',state.galleries.length)}${navButton('collections','▣','Portfolio Collections')}${navButton('articles','▤','Articles & SEO')}${navButton('reviews','★','Customer Reviews')}${navButton('links','↗','Links Library')}
   </nav><div class="studio-nav-group">Sales & Business</div><nav class="studio-nav" aria-label="Business administration">
-   ${navButton('services','⚙','Services & Pricing')}${navButton('inquiries','✉','Enquiries & Bookings')}${navButton('crm','◈','Sales CRM')}${navButton('quotes','◇','Quotes & Proposals')}${navButton('calendar','◷','Availability Calendar')}${navButton('reports','▤','Sales Reports')}
+   ${navButton('marketing','✦','AI Marketing Office')}${navButton('services','⚙','Services & Pricing')}${navButton('inquiries','✉','Enquiries & Bookings')}${navButton('crm','◈','Sales CRM')}${navButton('quotes','◇','Quotes & Proposals')}${navButton('calendar','◷','Availability Calendar')}${navButton('reports','▤','Sales Reports')}
   </nav><div class="studio-nav-group">Public Website</div><nav class="studio-nav" aria-label="Public links">
    ${navHref('/portfolio.html','↗','Portfolio')}${navHref('/portfolio.html#/stories','↗','Project Stories')}${navHref('/','↗','View Website')}
   </nav><div class="studio-sidebar-footer">Protected by Supabase Auth &amp; admin RLS.<br><span style="color:var(--gold)">● Gold</span> priority · <span style="color:var(--green)">● Green</span> published · <span style="color:var(--red)">● Red</span> alerts<br>All tools inside your main Admin.</div>
