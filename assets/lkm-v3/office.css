@@ -399,3 +399,49 @@ summary {
     transition: none !important;
   }
 }
+
+
+.start {
+  background: linear-gradient(110deg, #123337, #101c30);
+  border-color: #245152;
+}
+.start h2 { font-size: clamp(21px, 3vw, 28px); margin: 4px 0; }
+.formats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-top: 18px;
+}
+.formats button {
+  background: #10232e;
+  color: var(--mint);
+  border-color: #38716d;
+  font-weight: 650;
+  min-height: 52px;
+}
+.formats button:is(:hover,:focus-visible), .filters button[aria-pressed=true] {
+  background: var(--mint);
+  color: #082122;
+}
+.inbox h2 { margin: 0 auto 0 0; }
+.filters { margin: 15px 0; }
+.filters b { margin-left: 5px; font-variant-numeric: tabular-nums; }
+.task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 0;
+}
+.task p { margin: 5px 0 0; color: #e6edfa; }
+.task button { flex-shrink: 0; }
+.task small { color: #b7c8de; }
+.task strong, #team summary { color: var(--mint); }
+.empty { padding: 20px; text-align: center; background: #0e1624; border-radius: 12px; }
+@media (max-width: 720px) {
+  .formats, .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .formats button, .filters button { padding: 9px 5px; }
+  .task { flex-direction: column; align-items: stretch; }
+  .start, .inbox { padding: 12px; }
+  header label { width: 100%; }
+}
