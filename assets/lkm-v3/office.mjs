@@ -78,6 +78,7 @@ const euro = (x) => (x == null ? "—" : Number(x).toFixed(4) + " €");
 const jobs = () => state.jobs.filter((j) => j.brand === b.id);
 const media = () => state.media.filter((m) => m.brand === b.id);
 const status = {
+  chat_wait: "Czeka na ChatGPT",
   queued: "W kolejce",
   running: "Generowanie",
   approved: "Zatwierdzono",
@@ -142,24 +143,56 @@ const tiles = (o) =>
     .join("") +
   "</div>";
 const cost = (j) => j.charges.reduce((a, c) => a + c.cost, 0);
+const inChat = () => state.draftSource === "chatgpt";
+function commandFor(list) {
+  return (
+    "Przygotuj prywatne szkice w AI Marketing Office dla marki " +
+    b.name +
+    " (ID " +
+    b.id +
+    "). Odczytaj z Supabase LilKangooMedia zadania chat_wait o ID " +
+    list.map((j) => j.id).join(", ") +
+    ". Zapisz wyniki w tych samych zadaniach jako review, bez płatnego API, bez akceptacji i bez publikacji. Pomiń zmienione zadania i respektuj STOP."
+  );
+}
+function chatBox() {
+  if (!inChat()) return "";
+  const pending = jobs().filter((j) => j.status === "chat_wait");
+  return (
+    "<section><h3>ChatGPT · prywatne szkice</h3><p>Wybierz agenta i dodaj temat. Skopiuj polecenie do rozmowy ChatGPT z dostępem do Supabase. Po zapisaniu szkiców kliknij Odśwież. Panel sam nie wywołuje modelu.</p>" +
+    (pending.length
+      ? btn(
+          "copy-chat",
+          "Kopiuj polecenie • " + pending.length,
+          "all",
+          "primary",
+        )
+      : "") +
+    "</section>"
+  );
+}
 function office(a) {
   const all = jobs(),
     busy = all.filter((j) => ["running", "sending"].includes(j.status));
   return (
     tiles({
       "Do decyzji": a.review,
-      "W kolejce": all.filter((j) => j.status === "queued").length,
+      "W kolejce": all.filter((j) => ["queued", "chat_wait"].includes(j.status))
+        .length,
       Opublikowano: a.published,
       "AI / dziś ≈": euro(a.day),
       "AI / miesiąc ≈": euro(a.month) + " / " + b.monthly + " €",
       "Limit reklam": b.ads + " €",
     }) +
     room(roles, all, status, esc, state.paused, b.name) +
+    chatBox() +
     busy.map(card).join("") +
     "<section><h2>Wymagają uwagi</h2>" +
     (all
       .filter((j) =>
-        ["review", "blocked", "failed", "uncertain"].includes(j.status),
+        ["chat_wait", "review", "blocked", "failed", "uncertain"].includes(
+          j.status,
+        ),
       )
       .slice(0, 6)
       .map(card)
@@ -189,7 +222,7 @@ function card(j) {
   );
 }
 function editor(j) {
-  const can = ["review", "approved"].includes(j.status);
+  const can = ["review", "approved", "chat_wait"].includes(j.status);
   popup(
     "<h2>" +
       esc(roles[j.agent][0]) +
@@ -197,6 +230,12 @@ function editor(j) {
       j.channel +
       "</h2>" +
       card(j) +
+      (j.status === "chat_wait"
+        ? btn("copy-chat", "Kopiuj polecenie do ChatGPT", j.id, "primary")
+        : "") +
+      (j.engine === "ChatGPT"
+        ? "<small>Źródło • rozmowa ChatGPT</small>"
+        : "") +
       "<p>" +
       esc(j.brief) +
       "</p>" +
@@ -226,8 +265,21 @@ function editor(j) {
       (j.status === "review"
         ? btn("approve", "Zatwierdź v" + j.rev, j.id, "primary")
         : "") +
-      (["review", "approved", "failed", "blocked", "queued"].includes(j.status)
-        ? btn("redo", "Generuj ponownie", j.id) + btn("reject", "Odrzuć", j.id)
+      ([
+        "review",
+        "approved",
+        "failed",
+        "blocked",
+        "queued",
+        "chat_wait",
+      ].includes(j.status)
+        ? (j.status === "chat_wait"
+            ? ""
+            : btn(
+                "redo",
+                inChat() ? "Zleć nową wersję" : "Generuj ponownie",
+                j.id,
+              )) + btn("reject", "Odrzuć", j.id)
         : "") +
       "</div><pre>" +
       esc(JSON.stringify({ wynik: j.receipt, koszty: j.charges }, null, 2)) +
@@ -269,6 +321,9 @@ function agent(key) {
       "<details><summary>Własna treść bez kosztu API</summary>" +
       area("body", "Wklej gotowy szkic, aby pominąć AI") +
       "</details>" +
+      (inChat()
+        ? "<p>Bez API. Po dodaniu zadania skopiuj polecenie z biura lub kalendarza do rozmowy ChatGPT.</p>"
+        : "") +
       submit("Dodaj zadanie") +
       "</form><h3>Historia</h3>" +
       jobs()
@@ -421,12 +476,18 @@ function integrations() {
     "<section><h2>Konfiguracja serwerowa</h2><p>Wykrycie zmiennych nie potwierdza uprawnień. Sekrety ustaw w Netlify Functions. Prefiks marki: " +
     c.prefix +
     "</p>" +
-    "<p>Model • " +
-    esc(settings.model || "—") +
-    " · " +
-    esc(settings.provider || "brak dostawcy") +
-    " · łączny limit 5 € miesięcznie. Wycena szacunkowa zawiera zapas na przeliczenie waluty i kredytów.</p>" +
-    Object.entries({ AI: settings.ai, WhatsApp: settings.wa, ...c })
+    (inChat()
+      ? "<p>ChatGPT • tryb na żądanie. Wywołania płatnego API są wyłączone.</p>"
+      : "<p>Model • " +
+        esc(settings.model || "—") +
+        " · " +
+        esc(settings.provider || "brak dostawcy") +
+        " · łączny limit 5 € miesięcznie. Wycena szacunkowa zawiera zapas na przeliczenie waluty i kredytów.</p>") +
+    Object.entries({
+      ...(inChat() ? {} : { AI: settings.ai }),
+      WhatsApp: settings.wa,
+      ...c,
+    })
       .filter(([k]) => k !== "prefix")
       .map(
         ([k, x]) =>
@@ -511,12 +572,18 @@ function draw() {
     '</nav><p class="warn">' +
     (!settings.publish ? "Tylko szkice • publikowanie zablokowane. " : "") +
     (!settings.worker ? "Harmonogram wyłączony. " : "") +
-    (!settings.ai ? "Brak konfiguracji AI. " : "") +
-    (a.day >= b.daily || a.month >= b.monthly
-      ? "Limit AI • modele płatne wyłączone. "
-      : a.day >= b.daily * 0.8 || a.month >= b.monthly * 0.8
-        ? "Wykorzystano ≥80% budżetu AI. "
+    (inChat()
+      ? "ChatGPT na żądanie • API wyłączone. "
+      : !settings.ai
+        ? "Brak konfiguracji AI. "
         : "") +
+    (inChat()
+      ? ""
+      : a.day >= b.daily || a.month >= b.monthly
+        ? "Limit AI • modele płatne wyłączone. "
+        : a.day >= b.daily * 0.8 || a.month >= b.monthly * 0.8
+          ? "Wykorzystano ≥80% budżetu AI. "
+          : "") +
     (b.ads === 0 ? "Reklamy 0 € • organicznie" : "") +
     "</p>" +
     tabs[tab]();
@@ -785,6 +852,23 @@ document.addEventListener("click", (e) =>
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const { act: a, key: k } = el.dataset;
+    if (a === "copy-chat") {
+      const items = jobs().filter(
+        (j) => j.status === "chat_wait" && (k === "all" || j.id === k),
+      );
+      if (!items.length) return;
+      const cmd = commandFor(items);
+      try {
+        await navigator.clipboard.writeText(cmd);
+        if (modal.open)
+          $("#err").textContent =
+            "Skopiowano. Wklej polecenie do rozmowy ChatGPT.";
+        else notice("Skopiowano. Wklej polecenie do rozmowy ChatGPT.");
+      } catch {
+        popup(area("command", "Skopiuj i wklej do rozmowy ChatGPT", cmd));
+      }
+      return;
+    }
     if (a === "close") modal.close();
     if (a === "reload") await load();
     if (a === "tab" || a === "add") {
@@ -862,7 +946,11 @@ document.addEventListener("click", (e) =>
     if (a === "redo" || a === "reject") {
       if (
         confirm(
-          a === "redo" ? "Zastąpić zadanie nowym wywołaniem AI?" : "Odrzucić?",
+          a === "redo"
+            ? inChat()
+              ? "Zastąpić szkic zadaniem do wykonania w rozmowie ChatGPT?"
+              : "Zastąpić zadanie nowym wywołaniem AI?"
+            : "Odrzucić?",
         )
       )
         await save({ op: a, id: k });
