@@ -669,3 +669,51 @@ test("Custom consultants pass notes in order using frozen instructions, audit an
   assert.equal(other.flow.writer.id,k);
   assert.equal(other.flow.consultants[0].prompt,"Different instructions");
 });
+test("Parallel consultation joins out of order, respects STOP and retains audit",()=>{
+ const {s,b}=setup();
+ s.draftSource="chatgpt";
+ const settings={op:"bot",brand:b.id,key:"seo",prompt:"Blog",route:["web","leads","local"],groups:[["web","leads"],["local"]]};
+ assert.throws(()=>apply(s,{...settings,groups:[["web","web"]]}));
+ apply(s,settings);
+ const verdict=JSON.stringify({checks:Array(10).fill(true),reasons:Array(10).fill("Detailed reasoning"),critical:false,note:"Verified.",sources:["https://example.org/a"]});
+ function send(j,body){
+   Object.assign(j,{body,status:"review",engine:"ChatGPT",rev:j.rev+1});
+   advance(s,b.id);
+ }
+ function begin(){
+   apply(s,{op:"delegate",brand:b.id,brief:"Travel tips",parts:["seo:Blog"],batch:crypto.randomUUID()});
+   const j=s.jobs[0];
+   send(j,"Fact https://example.org/a");
+   send(j,verdict);
+   const kids=s.jobs.filter(x=>x.parentId===j.id);
+   assert.equal(j.status,"joining");
+   assert.deepEqual(kids.map(x=>x.agent),["web","leads"]);
+   assert(kids.every(x=>x.manual && x.source==="manual" && x.status==="chat_wait" && !x.body));
+   return [j,...kids];
+ }
+ const [j,a,c]=begin();
+ send(c,"second");
+ assert.equal(j.status,"joining");
+ s.paused=true;
+ send(a,"first");
+ assert.equal(j.status,"joining");
+ s.paused=false;
+ advance(s,b.id);
+ assert.deepEqual(j.flow.notes.map(x=>x.tekst),["first","second"]);
+ assert.equal(j.agent,"local");
+ assert.match(j.brief,/second/);
+ send(j,"final note");
+ assert.equal(j.agent,"seo");
+ send(j,"Title\nArticle");
+ assert.equal(j.agent,"audit");
+ send(j,verdict);
+ assert(passed(j));
+ assert.equal(j.status,"review");
+ const [p,x]=begin();
+ send(x,"[SPRAWDŹ]");
+ assert.equal(p.status,"blocked");
+ apply(s,{op:"retryFlow",brand:b.id,id:p.id});
+ assert.equal(p.status,"joining");
+ apply(s,{op:"reject",brand:b.id,id:p.id});
+ assert(!s.jobs.some(x=>x.parentId));
+});
