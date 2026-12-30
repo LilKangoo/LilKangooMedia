@@ -558,6 +558,7 @@ function draw() {
 }
 const urls = new Set();
 modal.onclose = () => {
+  if (modal.open) return;
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls.clear();
   modal.innerHTML = "";

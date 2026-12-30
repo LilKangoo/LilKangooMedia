@@ -258,6 +258,7 @@ dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 output {
+  pointer-events: none;
   position: fixed;
   bottom: 15px;
   left: 5%;
